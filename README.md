@@ -14,20 +14,16 @@ Local web app built with **Python (FastAPI)** and **FFmpeg** for batch-merging t
 
 ### Option 1: Download ZIP (Windows)
 1. Click **Code → Download ZIP** on GitHub and extract the folder.
-2. Double-click **`start.bat`**.
+2. Double-click **`start.bat`** (or open terminal in the folder and run `python run.py`).
 3. Wait a few seconds for automatic first-time setup — your browser will open automatically at `http://127.0.0.1:8765`.
 
 ### Option 2: Git Clone (Windows / macOS / Linux)
 ```bash
 git clone https://github.com/PHPSmoker/Video-Montage.git
 cd Video-Montage
+python run.py
 ```
-- **Windows:** double-click `start.bat` (or run `start.bat` in terminal)
-- **macOS / Linux:**
-  ```bash
-  chmod +x start.sh
-  ./start.sh
-  ```
+*(You can also double-click `start.bat` on Windows or run `./start.sh` on macOS / Linux.)*
 
 ### Features
 - **Batch clip import**: Drag & drop dozens of video files at once, or load an entire local folder from disk without copying files.
@@ -36,6 +32,49 @@ cd Video-Montage
 - **One continuous background music track**: Upload MP3/WAV/M4A/FLAC/OGG with audio preview, auto-looping for longer compilations, custom start time (seconds), fade-in/fade-out, and separate volume sliders for music and original clip audio (with one-click mute).
 - **Mixed aspect ratios**: `16:9` (1080p/720p), `9:16` (Reels/Shorts/TikTok), `1:1`, or `Match first clip`, with *Blurred BG*, *Fill (Crop)*, and *Black bars* fit modes.
 - **Large batch safe**: Automatically merges in intermediate batches when compiling > 12 clips to keep RAM usage low, applying one continuous soundtrack on the final pass.
+
+### FAQ (English)
+
+<details>
+<summary><strong>Windows shows "Unknown publisher" / SmartScreen warning when opening <code>start.bat</code></strong></summary>
+
+This is normal for any unsigned `.bat` script downloaded in a `.zip` file from GitHub (Windows tags browser downloads with *Mark of the Web*). You have three safe options:
+1. Click **Run** (or **More info → Run anyway**).
+2. Before extracting the `.zip`, right-click it → **Properties** → check **Unblock** → **OK**, then extract.
+3. Run via Python instead: `python run.py` (or download via `git clone`), which avoids the `.bat` prompt completely.
+
+All source code is plain-text Python/HTML/JS in this repository so you can inspect everything before running.
+</details>
+
+<details>
+<summary><strong>Do I need to install FFmpeg manually?</strong></summary>
+
+No. If FFmpeg is already in your `PATH` or inside a local `bin/` folder, the app uses it immediately. Otherwise, `static-ffmpeg` automatically downloads `ffmpeg` and `ffprobe` on the first run.
+</details>
+
+<details>
+<summary><strong>Does "Load folder from disk" copy or delete my original video files?</strong></summary>
+
+No. Folder import only reads your clips directly from disk without copying them. Clicking remove (`✕`) or **Clear** only removes clips from the montage timeline — your original source files are never modified or deleted.
+</details>
+
+<details>
+<summary><strong>Can I combine vertical (9:16) and horizontal (16:9) clips in one compilation?</strong></summary>
+
+Yes. Choose your target output format (`16:9`, `9:16`, `1:1`, or `Auto`) and pick a fit mode: **Blurred BG** (fills the sides with a blurred version of the clip), **Fill (Crop)**, or **Black bars**.
+</details>
+
+<details>
+<summary><strong>What if I merge 30, 50, or 100 clips at once?</strong></summary>
+
+When compiling more than 12 clips, the engine automatically renders them in intermediate batches and joins them in a final pass with your single continuous music track, keeping memory usage low and avoiding FFmpeg command limits.
+</details>
+
+<details>
+<summary><strong>Where are finished videos saved?</strong></summary>
+
+All rendered compilations are saved in the `output/` folder inside the project directory. You can also preview and download them directly in the browser, or click **📁 Output folder** in the top bar.
+</details>
 
 ---
 
@@ -46,7 +85,7 @@ cd Video-Montage
 
 ### Uruchomienie (Windows)
 1. Pobierz repozytorium (**Code → Download ZIP**) i rozpakuj albo sklonuj przez `git clone https://github.com/PHPSmoker/Video-Montage.git`.
-2. Kliknij dwukrotnie **`start.bat`**.
+2. Kliknij dwukrotnie **`start.bat`** (lub uruchom w terminalu `python run.py`).
 3. Przy pierwszym uruchomieniu skrypt utworzy `.venv`, zainstaluje zależności i otworzy aplikację w przeglądarce pod adresem `http://127.0.0.1:8765`.
 
 ### Najważniejsze funkcje
@@ -56,6 +95,49 @@ cd Video-Montage
 - **Jeden długi podkład muzyczny**: ciągła ścieżka przez całą kompilację z automatycznym zapętleniem, wyborem sekundy startu, fade-in/out oraz osobną głośnością podkładu i oryginalnego audio klipów.
 - **Formaty `16:9`, `9:16`, `1:1` i `Auto`** z dopasowaniem *Rozmyte tło (Blur)*, *Wypełnij (Crop)* oraz *Czarne pasy*.
 - **Przełącznik języka `PL | EN`** w prawym górnym rogu.
+
+### FAQ (Polski)
+
+<details>
+<summary><strong>Windows pokazuje komunikat „Nie można zweryfikować wydawcy” / SmartScreen przy <code>start.bat</code></strong></summary>
+
+To standardowe zabezpieczenie systemu Windows dla każdego niepodpisanego pliku `.bat` pobranego z przeglądarki w archiwum `.zip`. Masz trzy bezpieczne rozwiązania:
+1. Kliknij **Uruchom** (lub **Więcej informacji → Uruchom mimo to**).
+2. Przed rozpakowaniem pliku `.zip` kliknij go prawym przyciskiem → **Właściwości** → zaznacz **Odblokuj** → **OK** i dopiero rozpakuj.
+3. Uruchom aplikację poleceniem `python run.py` w terminalu (albo pobierz repozytorium przez `git clone`) — wtedy komunikat w ogóle się nie pojawia.
+
+Cały kod projektu jest jawny w tym repozytorium i możesz go przejrzeć przed uruchomieniem.
+</details>
+
+<details>
+<summary><strong>Czy muszę ręcznie instalować FFmpeg?</strong></summary>
+
+Nie. Jeśli masz już FFmpeg w systemowym `PATH` albo w folderze `bin/`, aplikacja użyje go od razu. W przeciwnym razie pakiet `static-ffmpeg` pobierze `ffmpeg` i `ffprobe` automatycznie przy pierwszym uruchomieniu.
+</details>
+
+<details>
+<summary><strong>Czy wczytanie folderu z dysku kopiuje albo usuwa moje oryginalne filmy?</strong></summary>
+
+Nie. Import z folderu tylko odczytuje pliki bez ich kopiowania. Kliknięcie `✕` lub **Wyczyść** usuwa klip wyłącznie z listy montażu — oryginalne pliki na dysku pozostają nietknięte.
+</details>
+
+<details>
+<summary><strong>Czy mogę łączyć w jednym filmie klipy pionowe (9:16) i poziome (16:9)?</strong></summary>
+
+Tak. Wybierz docelowy format (`16:9`, `9:16`, `1:1` lub `Auto`) oraz tryb dopasowania: **Rozmyte tło**, **Wypełnij (Crop)** albo **Czarne pasy**.
+</details>
+
+<details>
+<summary><strong>Co jeśli wrzucę naraz 30, 50 albo 100 przyciętych klipów?</strong></summary>
+
+Powyżej 12 klipów silnik automatycznie łączy materiał etapami (batching), dzięki czemu FFmpeg nie przepełnia pamięci RAM, a podkład muzyczny nakładany jest jako jedna ciągła ścieżka w przebiegu finalnym.
+</details>
+
+<details>
+<summary><strong>Gdzie zapisują się gotowe kompilacje?</strong></summary>
+
+W folderze `output/` w katalogu projektu. Gotowy film możesz też od razu obejrzeć w przeglądarce, pobrać przyciskiem **⬇ Pobierz MP4** lub otworzyć folder przyciskiem **📁 Folder output**.
+</details>
 
 ---
 
