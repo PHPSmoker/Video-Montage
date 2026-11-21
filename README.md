@@ -10,20 +10,20 @@ Local web app built with **Python (FastAPI)** and **FFmpeg** for batch-merging t
 ## 🇬🇧 Quick Start (English)
 
 ### Requirements
-- **Python 3.10+** (nothing else — dependencies and FFmpeg are installed automatically on first launch!)
+- **None!** On Windows, macOS, and Linux, `start.bat` / `start.sh` automatically downloads a local portable **Python 3.12** (if you don't have Python installed), installs dependencies, and fetches **FFmpeg + FFprobe** automatically on first launch — without admin rights or modifying your system.
 
-### Option 1: Download ZIP (Windows)
+### Option 1: Download ZIP (Windows — zero setup)
 1. Click **Code → Download ZIP** on GitHub and extract the folder.
-2. Double-click **`start.bat`** (or open terminal in the folder and run `python run.py`).
-3. Wait a few seconds for automatic first-time setup — your browser will open automatically at `http://127.0.0.1:8765`.
+2. Double-click **`start.bat`**.
+3. Wait a moment for automatic first-time setup — your browser will open automatically at `http://127.0.0.1:8765`.
 
 ### Option 2: Git Clone (Windows / macOS / Linux)
 ```bash
 git clone https://github.com/PHPSmoker/Video-Montage.git
 cd Video-Montage
-python run.py
 ```
-*(You can also double-click `start.bat` on Windows or run `./start.sh` on macOS / Linux.)*
+- **Windows:** double-click `start.bat` (or run `python run.py` if you already have Python)
+- **macOS / Linux:** run `./start.sh` (or `python3 run.py`)
 
 ### Features
 - **Batch clip import**: Drag & drop dozens of video files at once, or load an entire local folder from disk without copying files.
@@ -47,9 +47,9 @@ All source code is plain-text Python/HTML/JS in this repository so you can inspe
 </details>
 
 <details>
-<summary><strong>Do I need to install FFmpeg manually?</strong></summary>
+<summary><strong>Do I need Python or FFmpeg installed on my computer?</strong></summary>
 
-No. If FFmpeg is already in your `PATH` or inside a local `bin/` folder, the app uses it immediately. Otherwise, `static-ffmpeg` automatically downloads `ffmpeg` and `ffprobe` on the first run.
+No! If Python 3.10+ is missing, `start.bat` / `start.sh` automatically downloads a lightweight portable Python 3.12 into a local `.tools/` folder (no admin rights needed). Likewise, if FFmpeg is not found in `PATH` or `bin/`, `static-ffmpeg` downloads `ffmpeg` and `ffprobe` automatically on first run.
 </details>
 
 <details>
@@ -81,12 +81,12 @@ All rendered compilations are saved in the `output/` folder inside the project d
 ## 🇵🇱 Szybki start (Polski)
 
 ### Wymagania
-- Wystarczy **Python 3.10+** — pozostałe pakiety oraz **FFmpeg / FFprobe** zainstalują się automatycznie przy pierwszym uruchomieniu.
+- **Brak wymagań!** Nie musisz mieć zainstalowanego ani Pythona, ani FFmpeg. Przy pierwszym uruchomieniu `start.bat` (Windows) lub `start.sh` (macOS/Linux) automatycznie pobierze przenośnego **Pythona 3.12** do lokalnego folderu `.tools/` (bez uprawnień administratora), zainstaluje pakiety oraz pobierze **FFmpeg + FFprobe**.
 
 ### Uruchomienie (Windows)
 1. Pobierz repozytorium (**Code → Download ZIP**) i rozpakuj albo sklonuj przez `git clone https://github.com/PHPSmoker/Video-Montage.git`.
-2. Kliknij dwukrotnie **`start.bat`** (lub uruchom w terminalu `python run.py`).
-3. Przy pierwszym uruchomieniu skrypt utworzy `.venv`, zainstaluje zależności i otworzy aplikację w przeglądarce pod adresem `http://127.0.0.1:8765`.
+2. Kliknij dwukrotnie **`start.bat`**.
+3. Przy pierwszym uruchomieniu skrypt pobierze wszystko automatycznie i otworzy aplikację w przeglądarce pod adresem `http://127.0.0.1:8765`.
 
 ### Najważniejsze funkcje
 - **Masowe dodawanie klipów**: Drag & Drop wielu filmów naraz **lub** błyskawiczne wczytanie całego folderu z dysku bez kopiowania.
@@ -110,9 +110,9 @@ Cały kod projektu jest jawny w tym repozytorium i możesz go przejrzeć przed u
 </details>
 
 <details>
-<summary><strong>Czy muszę ręcznie instalować FFmpeg?</strong></summary>
+<summary><strong>Czy muszę mieć zainstalowanego Pythona albo FFmpeg?</strong></summary>
 
-Nie. Jeśli masz już FFmpeg w systemowym `PATH` albo w folderze `bin/`, aplikacja użyje go od razu. W przeciwnym razie pakiet `static-ffmpeg` pobierze `ffmpeg` i `ffprobe` automatycznie przy pierwszym uruchomieniu.
+Nie! Jeśli nie masz Pythona 3.10+, skrypt `start.bat` / `start.sh` automatycznie pobierze lekką, przenośną wersję Pythona 3.12 do lokalnego folderu `.tools/` (bez uprawnień administratora i bez zaśmiecania systemu). Tak samo, jeśli brakuje FFmpeg w `PATH` lub `bin/`, aplikacja pobierze `ffmpeg` i `ffprobe` automatycznie przez `static-ffmpeg`.
 </details>
 
 <details>

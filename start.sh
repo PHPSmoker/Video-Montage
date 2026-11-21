@@ -2,22 +2,46 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if command -v python3 >/dev/null 2>&1; then
-    PYTHON_CMD="python3"
-elif command -v python >/dev/null 2>&1; then
-    PYTHON_CMD="python"
-else
-    echo "[ERROR] Python 3.10+ not found. Please install Python 3 first."
-    exit 1
-fi
+VENV_PY=".venv/bin/python"
+DEPS_MARK=".venv/.deps_installed"
 
-if [ ! -x ".venv/bin/python" ]; then
-    echo "[1/2] Creating virtual environment..."
-    "$PYTHON_CMD" -m venv .venv
-    echo "[2/2] Installing dependencies..."
-    .venv/bin/python -m pip install --upgrade pip
-    .venv/bin/python -m pip install -r requirements.txt
+if [ ! -x "$VENV_PY" ] || [ ! -f "$DEPS_MARK" ]; then
+    echo "================================================================"
+    echo "  Video Montage Studio — First-time automatic setup"
+    echo "================================================================"
+
+    SYS_PY=""
+    for cand in python3 python; do
+        if command -v "$cand" >/dev/null 2>&1; then
+            if "$cand" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >/dev/null 2>&1; then
+                SYS_PY="$cand"
+                break
+            fi
+        fi
+    done
+
+    if [ -n "$SYS_PY" ]; then
+        echo "[1/2] Creating virtual environment (.venv)..."
+        [ -x "$VENV_PY" ] || "$SYS_PY" -m venv .venv
+        echo "[2/2] Installing dependencies..."
+        "$VENV_PY" -m pip install --upgrade pip
+        "$VENV_PY" -m pip install -r requirements.txt
+        echo "ok" > "$DEPS_MARK"
+    else
+        echo "[INFO] Python 3.10+ not found — downloading portable Python 3.12 via uv..."
+        TOOLS_DIR="$(pwd)/.tools"
+        UV_DIR="$TOOLS_DIR/uv"
+        export UV_PYTHON_INSTALL_DIR="$TOOLS_DIR/python"
+        export UV_PYTHON_PREFERENCE="only-managed"
+        mkdir -p "$UV_DIR"
+        if [ ! -x "$UV_DIR/uv" ]; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$UV_DIR" sh
+        fi
+        "$UV_DIR/uv" venv .venv --python 3.12
+        "$UV_DIR/uv" pip install --python "$VENV_PY" -r requirements.txt
+        echo "ok" > "$DEPS_MARK"
+    fi
 fi
 
 echo "Starting Video Montage Studio..."
-exec .venv/bin/python app.py
+exec "$VENV_PY" app.py "$@"

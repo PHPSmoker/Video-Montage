@@ -1,5 +1,6 @@
-# Python / virtualenv
+# Python / virtualenv / portable bootstrap tools
 .venv/
+.tools/
 venv/
 __pycache__/
 *.py[cod]
