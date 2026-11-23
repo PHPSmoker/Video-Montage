@@ -20,6 +20,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from effects_engine import (
+    EFFECT_COLORS,
+    EFFECT_PRESETS,
+    SFX_PRESETS,
+    get_sfx_wav,
+    parse_effects_list,
+    render_clip_with_effects,
+)
 from ffmpeg_utils import (
     AUDIO_EXTENSIONS,
     BASE_DIR,
@@ -43,13 +51,14 @@ WORKSPACE_DIR = BASE_DIR / "workspace"
 CLIPS_UPLOAD_DIR = WORKSPACE_DIR / "uploads" / "clips"
 MUSIC_UPLOAD_DIR = WORKSPACE_DIR / "uploads" / "music"
 THUMBS_DIR = WORKSPACE_DIR / "thumbs"
+FX_PREVIEWS_DIR = WORKSPACE_DIR / "fx_previews"
 OUTPUT_DIR = BASE_DIR / "output"
 STATIC_DIR = BASE_DIR / "static"
 
-for _d in (CLIPS_UPLOAD_DIR, MUSIC_UPLOAD_DIR, THUMBS_DIR, OUTPUT_DIR, STATIC_DIR):
+for _d in (CLIPS_UPLOAD_DIR, MUSIC_UPLOAD_DIR, THUMBS_DIR, FX_PREVIEWS_DIR, OUTPUT_DIR, STATIC_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Montaż Kompilacji Wideo", version="1.0.0")
+app = FastAPI(title="Montaż Kompilacji Wideo", version="1.1.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 # Stan w pamięci sesji lokalnej
@@ -92,6 +101,7 @@ def _clip_public_dict(clip: dict[str, Any]) -> dict[str, Any]:
         "size": clip["size"],
         "source": "folder" if clip["is_external"] else "upload",
         "transition": clip.get("transition"),
+        "effects": list(clip.get("effects") or []),
         "has_thumb": clip["has_thumb"],
         "thumb_url": f"/api/clips/{clip['id']}/thumb" if clip["has_thumb"] else None,
         "stream_url": f"/api/clips/{clip['id']}/stream",
@@ -122,9 +132,11 @@ def _register_clip_file(file_path: Path, display_name: str, is_external: bool) -
         "name": display_name,
         "path": file_path,
         "thumb_path": thumb_path,
+        "fx_preview_path": FX_PREVIEWS_DIR / f"{clip_id}.mp4",
         "has_thumb": has_thumb,
         "is_external": is_external,
         "transition": None,
+        "effects": [],
         **meta,
     }
     with state_lock:
@@ -165,6 +177,12 @@ class ReorderRequest(BaseModel):
 
 class ClipUpdateRequest(BaseModel):
     transition: str | None = None
+    effects: list[dict[str, Any]] | None = None
+
+
+class ClipPreviewFxRequest(BaseModel):
+    effects: list[dict[str, Any]] | None = None
+    sfx_volume: float = 1.0
 
 
 class RenderRequest(BaseModel):
@@ -178,6 +196,7 @@ class RenderRequest(BaseModel):
     video_fade_in: float = 0.4
     video_fade_out: float = 0.8
     orig_audio_volume: float = 0.25
+    sfx_volume: float = 1.0
     music_volume: float = 0.85
     music_start: float = 0.0
     loop_music: bool = True
@@ -220,6 +239,12 @@ def api_status() -> dict[str, Any]:
         "output_dir": str(OUTPUT_DIR),
         "suggested_folder": "",
         "transitions": TRANSITIONS,
+        "effect_presets": EFFECT_PRESETS,
+        "effect_colors": [
+            {"id": c["id"], "label": c["label"], "label_en": c["label_en"], "hex": c["hex"]}
+            for c in EFFECT_COLORS
+        ],
+        "sfx_presets": SFX_PRESETS,
         "clips": ordered_clips,
         "music": music_info,
         "outputs": _list_output_files(),
@@ -328,8 +353,86 @@ def api_update_clip(clip_id: str, req: ClipUpdateRequest) -> dict[str, Any]:
         clip = clips_store.get(clip_id)
         if not clip:
             raise HTTPException(status_code=404, detail="Nie znaleziono klipu.")
-        clip["transition"] = req.transition or None
+        if "transition" in req.model_fields_set:
+            clip["transition"] = req.transition or None
+        if "effects" in req.model_fields_set:
+            parsed = parse_effects_list(req.effects or [], clip_duration=float(clip["duration"]))
+            clip["effects"] = [e.to_dict() for e in parsed]
         return _clip_public_dict(clip)
+
+
+@app.post("/api/clips/{clip_id}/preview-fx")
+def api_preview_clip_fx(clip_id: str, req: ClipPreviewFxRequest) -> dict[str, Any]:
+    with state_lock:
+        clip = clips_store.get(clip_id)
+        if not clip or not clip["path"].exists():
+            raise HTTPException(status_code=404, detail="Nie znaleziono klipu.")
+        clip_path = Path(clip["path"])
+        clip_dur = float(clip["duration"])
+        src_w = int(clip["width"]) or 1280
+        src_h = int(clip["height"]) or 720
+        src_fps = max(24, min(30, int(round(float(clip.get("fps") or 30)))))
+        preview_path = Path(clip.get("fx_preview_path") or (FX_PREVIEWS_DIR / f"{clip_id}.mp4"))
+        raw_effects = req.effects if req.effects is not None else (clip.get("effects") or [])
+
+    parsed_effects = parse_effects_list(raw_effects, clip_duration=clip_dur)
+    if not parsed_effects:
+        return {
+            "preview_url": f"/api/clips/{clip_id}/stream",
+            "duration": clip_dur,
+            "effects_count": 0,
+            "rendered": False,
+        }
+
+    # Szybka rozdzielczość podglądu (maks. 960px po dłuższym boku) z zachowaniem proporcji źródła
+    max_side = 960
+    scale = min(1.0, max_side / max(src_w, src_h))
+    pw = max(320, int(round(src_w * scale)) // 2 * 2)
+    ph = max(240, int(round(src_h * scale)) // 2 * 2)
+
+    try:
+        res = render_clip_with_effects(
+            input_path=clip_path,
+            output_path=preview_path,
+            effects=parsed_effects,
+            width=pw,
+            height=ph,
+            fps=src_fps,
+            fit_mode="pad",
+            include_audio=True,
+            mix_sfx_inline=True,
+            sfx_volume=max(0.0, min(2.0, req.sfx_volume)),
+            fast_preview=True,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Błąd generowania podglądu FX: {exc}") from exc
+
+    return {
+        "preview_url": f"/api/clips/{clip_id}/fx-preview?v={int(time.time() * 1000)}",
+        "duration": res["duration"],
+        "effects_count": len(parsed_effects),
+        "rendered": True,
+    }
+
+
+@app.get("/api/clips/{clip_id}/fx-preview")
+def api_clip_fx_preview(clip_id: str) -> FileResponse:
+    with state_lock:
+        clip = clips_store.get(clip_id)
+    if not clip:
+        raise HTTPException(status_code=404, detail="Nie znaleziono klipu.")
+    preview_path = Path(clip.get("fx_preview_path") or (FX_PREVIEWS_DIR / f"{clip_id}.mp4"))
+    if not preview_path.is_file():
+        raise HTTPException(status_code=404, detail="Brak wyrenderowanego podglądu efektów.")
+    return FileResponse(str(preview_path), media_type="video/mp4")
+
+
+@app.get("/api/sfx/{sfx_id}")
+def api_stream_sfx(sfx_id: str) -> FileResponse:
+    wav_path = get_sfx_wav(sfx_id)
+    if not wav_path or not wav_path.is_file():
+        raise HTTPException(status_code=404, detail="Nie znaleziono dźwięku SFX.")
+    return FileResponse(str(wav_path), media_type="audio/wav")
 
 
 @app.delete("/api/clips/{clip_id}")
@@ -346,6 +449,9 @@ def api_delete_clip(clip_id: str) -> dict[str, Any]:
         clip["path"].unlink(missing_ok=True)
     if clip["thumb_path"].exists():
         clip["thumb_path"].unlink(missing_ok=True)
+    fx_prev = clip.get("fx_preview_path")
+    if fx_prev and Path(fx_prev).exists():
+        Path(fx_prev).unlink(missing_ok=True)
 
     return {"deleted": clip_id}
 
@@ -362,6 +468,9 @@ def api_clear_clips() -> dict[str, Any]:
             clip["path"].unlink(missing_ok=True)
         if clip["thumb_path"].exists():
             clip["thumb_path"].unlink(missing_ok=True)
+        fx_prev = clip.get("fx_preview_path")
+        if fx_prev and Path(fx_prev).exists():
+            Path(fx_prev).unlink(missing_ok=True)
 
     return {"cleared": len(to_remove)}
 
@@ -466,14 +575,16 @@ def api_start_render(req: RenderRequest) -> dict[str, Any]:
         for cid in ordered_ids:
             c = clips_store.get(cid)
             if c and c["path"].exists():
+                clip_dur = float(c["duration"])
                 selected_clips.append(
                     ClipInput(
                         path=c["path"],
-                        duration=float(c["duration"]),
+                        duration=clip_dur,
                         width=int(c["width"]),
                         height=int(c["height"]),
                         has_audio=bool(c["has_audio"]),
                         transition=c.get("transition"),
+                        effects=parse_effects_list(c.get("effects") or [], clip_duration=clip_dur),
                     )
                 )
         music_snapshot = dict(current_music) if current_music else None
@@ -503,6 +614,7 @@ def api_start_render(req: RenderRequest) -> dict[str, Any]:
         video_fade_in=max(0.0, min(5.0, req.video_fade_in)),
         video_fade_out=max(0.0, min(5.0, req.video_fade_out)),
         orig_audio_volume=max(0.0, min(2.0, req.orig_audio_volume)),
+        sfx_volume=max(0.0, min(2.0, req.sfx_volume)),
         music_path=music_snapshot["path"] if music_snapshot else None,
         music_duration=float(music_snapshot["duration"]) if music_snapshot else 0.0,
         music_volume=max(0.0, min(2.0, req.music_volume)),

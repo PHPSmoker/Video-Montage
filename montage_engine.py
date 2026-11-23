@@ -12,6 +12,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from effects_engine import (
+    EFFECT_COLORS,
+    EFFECT_PRESETS,
+    SFX_PRESETS,
+    ImpactEffect,
+    build_sfx_track,
+    parse_effects_list,
+    render_clip_with_effects,
+)
 from ffmpeg_utils import SUBPROCESS_FLAGS, find_ffmpeg_binaries, probe_video
 
 # Lista przejść obsługiwanych przez filtr xfade (z polskimi etykietami dla UI)
@@ -106,6 +115,7 @@ class ClipInput:
     height: int
     has_audio: bool
     transition: str | None = None  # opcjonalne nadpisanie przejścia PRZED tym klipem
+    effects: list[ImpactEffect] = field(default_factory=list)
 
 
 @dataclass
@@ -120,8 +130,9 @@ class MontageConfig:
     transition_duration: float = 0.7
     video_fade_in: float = 0.4
     video_fade_out: float = 0.8
-    # Dźwięk i podkład muzyczny
+    # Dźwięk, efekty SFX i podkład muzyczny
     orig_audio_volume: float = 0.25  # 0.0 = wyciszony oryginał
+    sfx_volume: float = 1.0  # globalny mnożnik głośności efektów SFX (0.0 = wyciszone SFX)
     music_path: Path | None = None
     music_duration: float = 0.0
     music_volume: float = 0.85
@@ -259,6 +270,7 @@ def _build_pass_filtergraph(
     video_fade_in: float,
     video_fade_out: float,
     apply_final_audio_fx: bool,
+    sfx_input_idx: int | None = None,
 ) -> tuple[str, str, str | None, float]:
     """
     Tworzy pełny filter_complex dla pojedynczego przebiegu FFmpeg.
@@ -323,13 +335,24 @@ def _build_pass_filtergraph(
         lines.append(f"[{cur_v}]{','.join(v_fx)},format=yuv420p[vfinal]")
         cur_v = "vfinal"
 
-    # 4. Miksowanie ciągłego podkładu muzycznego (tylko w przebiegu finalnym)
+    # 4. Miksowanie ciągłego podkładu muzycznego, audio klipów i efektów SFX (tylko w przebiegu finalnym)
     final_a: str | None = cur_a
     if apply_final_audio_fx:
         has_music = music_input_idx is not None and music_volume > 0.001
         has_orig = include_orig_audio and cur_a is not None and orig_audio_volume > 0.001
+        has_sfx = sfx_input_idx is not None
 
-        if has_music:
+        mix_inputs: list[str] = []
+
+        if has_orig and cur_a is not None:
+            orig_chain = [f"volume={orig_audio_volume:.3f}"]
+            if video_fade_out > 0.1 and video_fade_out < total_dur * 0.45:
+                o_out_st = max(0.0, total_dur - video_fade_out)
+                orig_chain.append(f"afade=t=out:st={o_out_st:.3f}:d={video_fade_out:.3f}")
+            lines.append(f"[{cur_a}]{','.join(orig_chain)}[orig_vol]")
+            mix_inputs.append("[orig_vol]")
+
+        if has_music and music_input_idx is not None:
             safe_start = max(0.0, music_start)
             if music_duration > 1.0 and safe_start >= music_duration - 0.5:
                 safe_start = 0.0
@@ -357,28 +380,23 @@ def _build_pass_filtergraph(
                 bgm_chain.append(f"apad=whole_dur={total_dur:.3f}")
 
             lines.append(f"[{music_input_idx}:a]{','.join(bgm_chain)}[bgm]")
+            mix_inputs.append("[bgm]")
 
-            if has_orig:
-                orig_chain = [f"volume={orig_audio_volume:.3f}"]
-                if video_fade_out > 0.1 and video_fade_out < total_dur * 0.45:
-                    o_out_st = max(0.0, total_dur - video_fade_out)
-                    orig_chain.append(f"afade=t=out:st={o_out_st:.3f}:d={video_fade_out:.3f}")
-                lines.append(f"[{cur_a}]{','.join(orig_chain)}[orig_vol]")
-                lines.append(
-                    "[orig_vol][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,"
-                    "alimiter=limit=0.95[afinal]"
-                )
-            else:
-                lines.append("[bgm]alimiter=limit=0.95[afinal]")
+        if has_sfx and sfx_input_idx is not None:
+            lines.append(
+                f"[{sfx_input_idx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+                f"atrim=0:{total_dur:.3f},apad=whole_dur={total_dur:.3f},asetpts=PTS-STARTPTS[sfx_trk]"
+            )
+            mix_inputs.append("[sfx_trk]")
+
+        if len(mix_inputs) == 1:
+            lines.append(f"{mix_inputs[0]}alimiter=limit=0.95[afinal]")
             final_a = "afinal"
-
-        elif has_orig:
-            orig_chain = [f"volume={orig_audio_volume:.3f}"]
-            if video_fade_out > 0.1 and video_fade_out < total_dur * 0.45:
-                o_out_st = max(0.0, total_dur - video_fade_out)
-                orig_chain.append(f"afade=t=out:st={o_out_st:.3f}:d={video_fade_out:.3f}")
-            orig_chain.append("alimiter=limit=0.95")
-            lines.append(f"[{cur_a}]{','.join(orig_chain)}[afinal]")
+        elif len(mix_inputs) > 1:
+            lines.append(
+                f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:"
+                f"dropout_transition=2:normalize=0,alimiter=limit=0.95[afinal]"
+            )
             final_a = "afinal"
         else:
             final_a = None
@@ -479,13 +497,6 @@ def render_montage(
     preset, crf = QUALITY_PRESETS.get(config.quality, ("medium", 20))
     rng = random.Random(config.random_seed)
 
-    cuts, estimated_total = _compute_cut_plan(
-        config.clips,
-        config.transition,
-        config.transition_duration,
-        rng,
-    )
-
     include_orig_audio = config.orig_audio_volume > 0.001
     has_music = config.music_path is not None and config.music_path.is_file() and config.music_volume > 0.001
 
@@ -494,20 +505,113 @@ def render_montage(
 
     temp_dir = Path(tempfile.mkdtemp(prefix="montage_render_"))
     try:
+        # ── Etap 0: Pre-render klipów posiadających efekty punktowe (Impact FX) ──
+        fx_indices = [idx for idx, c in enumerate(config.clips) if c.effects]
+        total_effects_count = sum(len(c.effects) for c in config.clips)
+        working_clips: list[ClipInput] = list(config.clips)
+        clip_sfx_map: dict[int, list[dict[str, object]]] = {}
+
+        fx_pct_budget = 26.0 if fx_indices else 0.0
+
+        if fx_indices:
+            for fx_pos, clip_idx in enumerate(fx_indices):
+                if cancel_event.is_set():
+                    raise RenderCancelled("Renderowanie zostało anulowane przez użytkownika.")
+                src_clip = config.clips[clip_idx]
+                fx_pct = round(1.0 + (fx_pos / len(fx_indices)) * (fx_pct_budget - 1.0), 1)
+                progress_cb(
+                    RenderProgress(
+                        percent=fx_pct,
+                        stage=f"Nakładanie efektów FX na klip {fx_pos + 1}/{len(fx_indices)}...",
+                        current_time=0.0,
+                        total_time=src_clip.duration,
+                        log_tail=list(log_tail),
+                    )
+                )
+                fx_out = temp_dir / f"fx_clip_{clip_idx:03d}.mkv"
+                fx_res = render_clip_with_effects(
+                    input_path=src_clip.path,
+                    output_path=fx_out,
+                    effects=parse_effects_list(src_clip.effects, clip_duration=src_clip.duration),
+                    width=width,
+                    height=height,
+                    fps=fps,
+                    fit_mode=config.fit_mode,
+                    include_audio=include_orig_audio,
+                    mix_sfx_inline=False,
+                    fast_preview=False,
+                )
+                working_clips[clip_idx] = ClipInput(
+                    path=fx_res["path"],
+                    duration=float(fx_res["duration"]),
+                    width=width,
+                    height=height,
+                    has_audio=bool(fx_res["has_audio"]),
+                    transition=src_clip.transition,
+                    effects=[],
+                )
+                if fx_res["remapped_sfx"]:
+                    clip_sfx_map[clip_idx] = fx_res["remapped_sfx"]
+
+        cuts, estimated_total = _compute_cut_plan(
+            working_clips,
+            config.transition,
+            config.transition_duration,
+            rng,
+        )
+
+        # Oblicz dokładny czas startu każdego klipu na osi czasu (do idealnej synchronizacji SFX)
+        sfx_wav_path: Path | None = None
+        if clip_sfx_map and config.sfx_volume > 0.001:
+            clip_starts: list[float] = [0.0]
+            cur_end = working_clips[0].duration
+            for i in range(1, len(working_clips)):
+                _, trans_d = cuts[i - 1]
+                st_i = max(0.0, cur_end - trans_d)
+                clip_starts.append(st_i)
+                cur_end = st_i + working_clips[i].duration
+
+            global_sfx_events: list[dict[str, object]] = []
+            for clip_idx, ev_list in clip_sfx_map.items():
+                base_t = clip_starts[clip_idx]
+                for ev in ev_list:
+                    global_sfx_events.append({
+                        "sfx": ev["sfx"],
+                        "time": round(base_t + float(ev["time"]), 3),
+                        "volume": float(ev.get("volume", 0.85)),
+                    })
+
+            if global_sfx_events:
+                sfx_wav_path = build_sfx_track(
+                    sfx_events=global_sfx_events,
+                    total_duration=estimated_total,
+                    out_wav_path=temp_dir / "sfx_track.wav",
+                    global_sfx_volume=config.sfx_volume,
+                )
+
+        has_sfx = sfx_wav_path is not None and sfx_wav_path.is_file()
+        main_base_pct = max(1.0, fx_pct_budget)
+        main_span_pct = 99.0 - main_base_pct
+
         # Przypadek 1: Mała/średnia paczka — jeden przebieg bezpośrednio do MP4
-        if len(config.clips) <= MAX_CLIPS_PER_PASS:
+        if len(working_clips) <= MAX_CLIPS_PER_PASS:
             progress_cb(
                 RenderProgress(
-                    percent=1.0,
-                    stage=f"Renderowanie kompilacji ({len(config.clips)} klipów)...",
+                    percent=round(main_base_pct, 1),
+                    stage=f"Renderowanie kompilacji ({len(working_clips)} klipów)...",
                     current_time=0.0,
                     total_time=estimated_total,
                     log_tail=list(log_tail),
                 )
             )
-            music_idx = len(config.clips) if has_music else None
+            next_idx = len(working_clips)
+            music_idx = next_idx if has_music else None
+            if has_music:
+                next_idx += 1
+            sfx_idx = next_idx if has_sfx else None
+
             fg_text, v_lbl, a_lbl, exp_dur = _build_pass_filtergraph(
-                clips=config.clips,
+                clips=working_clips,
                 cuts=cuts,
                 width=width,
                 height=height,
@@ -525,15 +629,18 @@ def render_montage(
                 video_fade_in=config.video_fade_in,
                 video_fade_out=config.video_fade_out,
                 apply_final_audio_fx=True,
+                sfx_input_idx=sfx_idx,
             )
 
             cmd = [ffmpeg_path, "-y", "-hide_banner", "-loglevel", "warning", "-progress", "pipe:1"]
-            for c in config.clips:
+            for c in working_clips:
                 cmd.extend(["-i", str(c.path)])
             if has_music and config.music_path is not None:
                 if config.loop_music:
                     cmd.extend(["-stream_loop", "-1"])
                 cmd.extend(["-i", str(config.music_path)])
+            if has_sfx and sfx_wav_path is not None:
+                cmd.extend(["-i", str(sfx_wav_path)])
 
             cmd.extend(["-filter_complex", fg_text, "-map", f"[{v_lbl}]"])
             if a_lbl:
@@ -553,8 +660,8 @@ def render_montage(
             def _on_single_prog(frac: float, cur_s: float) -> None:
                 progress_cb(
                     RenderProgress(
-                        percent=round(1.0 + frac * 98.0, 1),
-                        stage=f"Renderowanie kompilacji ({len(config.clips)} klipów)...",
+                        percent=round(main_base_pct + frac * main_span_pct, 1),
+                        stage=f"Renderowanie kompilacji ({len(working_clips)} klipów)...",
                         current_time=round(cur_s, 1),
                         total_time=exp_dur,
                         log_tail=list(log_tail),
@@ -568,23 +675,25 @@ def render_montage(
             chunk_size = MAX_CLIPS_PER_PASS
             chunk_ranges: list[tuple[int, int]] = []
             start = 0
-            while start < len(config.clips):
-                end = min(len(config.clips), start + chunk_size)
+            while start < len(working_clips):
+                end = min(len(working_clips), start + chunk_size)
                 # Unikaj samotnego 1-klipowego ostatniego chunka jeśli można go wyrównać
-                if len(config.clips) - end == 1:
-                    end = len(config.clips)
+                if len(working_clips) - end == 1:
+                    end = len(working_clips)
                 chunk_ranges.append((start, end))
                 start = end
 
             total_chunks = len(chunk_ranges)
             intermediate_clips: list[ClipInput] = []
             boundary_cuts: list[tuple[str, float]] = []
+            chunks_budget = main_span_pct * 0.65
+            final_budget = main_span_pct * 0.35
 
             for chunk_idx, (s_idx, e_idx) in enumerate(chunk_ranges):
                 if cancel_event.is_set():
                     raise RenderCancelled("Renderowanie zostało anulowane przez użytkownika.")
 
-                sub_clips = config.clips[s_idx:e_idx]
+                sub_clips = working_clips[s_idx:e_idx]
                 sub_cuts = cuts[s_idx : e_idx - 1]
                 chunk_out = temp_dir / f"chunk_{chunk_idx:03d}.mkv"
 
@@ -627,8 +736,8 @@ def render_montage(
                     str(chunk_out),
                 ])
 
-                chunk_base_pct = (chunk_idx / total_chunks) * 65.0
-                chunk_span_pct = 65.0 / total_chunks
+                chunk_base_pct = main_base_pct + (chunk_idx / total_chunks) * chunks_budget
+                chunk_span_pct = chunks_budget / total_chunks
 
                 def _on_chunk_prog(
                     frac: float,
@@ -660,12 +769,17 @@ def render_montage(
                         has_audio=probed["has_audio"],
                     )
                 )
-                if e_idx < len(config.clips):
+                if e_idx < len(working_clips):
                     boundary_cuts.append(cuts[e_idx - 1])
 
-            # Finałowy przebieg: łączenie paczek + jeden ciągły podkład muzyczny + docelowy kodek MP4
+            # Finałowy przebieg: łączenie paczek + jeden ciągły podkład muzyczny + SFX + docelowy kodek MP4
             final_stage = f"Etap {total_chunks + 1}/{total_chunks + 1}: finalny montaż i miksowanie podkładu..."
-            music_idx = len(intermediate_clips) if has_music else None
+            next_idx = len(intermediate_clips)
+            music_idx = next_idx if has_music else None
+            if has_music:
+                next_idx += 1
+            sfx_idx = next_idx if has_sfx else None
+
             fg_text, v_lbl, a_lbl, exp_dur = _build_pass_filtergraph(
                 clips=intermediate_clips,
                 cuts=boundary_cuts,
@@ -685,6 +799,7 @@ def render_montage(
                 video_fade_in=config.video_fade_in,
                 video_fade_out=config.video_fade_out,
                 apply_final_audio_fx=True,
+                sfx_input_idx=sfx_idx,
             )
 
             cmd = [ffmpeg_path, "-y", "-hide_banner", "-loglevel", "warning", "-progress", "pipe:1"]
@@ -694,6 +809,8 @@ def render_montage(
                 if config.loop_music:
                     cmd.extend(["-stream_loop", "-1"])
                 cmd.extend(["-i", str(config.music_path)])
+            if has_sfx and sfx_wav_path is not None:
+                cmd.extend(["-i", str(sfx_wav_path)])
 
             cmd.extend(["-filter_complex", fg_text, "-map", f"[{v_lbl}]"])
             if a_lbl:
@@ -710,10 +827,12 @@ def render_montage(
                 str(config.output_path),
             ])
 
+            final_base_pct = main_base_pct + chunks_budget
+
             def _on_final_prog(frac: float, cur_s: float) -> None:
                 progress_cb(
                     RenderProgress(
-                        percent=round(65.0 + frac * 34.0, 1),
+                        percent=round(final_base_pct + frac * final_budget, 1),
                         stage=final_stage,
                         current_time=round(cur_s, 1),
                         total_time=exp_dur,
@@ -743,6 +862,7 @@ def render_montage(
             "size": out_info["size"],
             "has_audio": out_info["has_audio"],
             "clips_count": len(config.clips),
+            "effects_count": total_effects_count,
         }
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)

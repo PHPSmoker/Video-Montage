@@ -191,6 +191,14 @@
           <input id="origVolumeSlider" type="range" min="0" max="150" step="5" value="25" />
         </div>
 
+        <div class="control-group">
+          <div class="control-label-row">
+            <label for="sfxVolumeSlider" data-i18n="lbl_sfx_volume">Głośność dźwięków efektów (SFX)</label>
+            <span id="sfxVolumeVal" class="value-badge">100%</span>
+          </div>
+          <input id="sfxVolumeSlider" type="range" min="0" max="150" step="5" value="100" />
+        </div>
+
         <div class="grid-2">
           <div class="control-group">
             <label for="musicStartInput" data-i18n="lbl_music_start">Start utworu (sek.)</label>
@@ -331,10 +339,10 @@
     </aside>
   </main>
 
-  <!-- Modal podglądu wideo -->
+  <!-- Modal podglądu wideo i edytora efektów Impact FX -->
   <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="modalBackdrop"></div>
-    <div class="modal-content">
+    <div id="modalContent" class="modal-content">
       <div class="modal-header">
         <div>
           <h3 id="modalTitle" data-i18n="modal_default_title">Podgląd klipu</h3>
@@ -342,8 +350,107 @@
         </div>
         <button id="btnCloseModal" class="btn btn-sm btn-ghost" data-i18n="btn_close">✕ Zamknij</button>
       </div>
-      <div class="modal-video-wrap">
-        <video id="modalVideo" controls playsinline></video>
+
+      <div id="modalBodyGrid" class="modal-body-grid">
+        <!-- Lewa kolumna: wideo, celownik (X, Y), stepping klatek, oś markerów -->
+        <div class="modal-video-col">
+          <div class="modal-video-wrap" id="modalVideoWrap">
+            <video id="modalVideo" controls playsinline></video>
+            <div id="fxTargetOverlay" class="fx-target-overlay hidden" title="Kliknij w punkt uderzenia (np. piłkę)">
+              <div id="fxReticle" class="fx-reticle"></div>
+            </div>
+          </div>
+
+          <div id="fxTransportBar" class="fx-transport-bar hidden">
+            <div class="fx-step-btns">
+              <button type="button" class="btn btn-sm btn-ghost" id="btnStepBackBig">-0.5s</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnStepBackFrame" data-i18n="fx_step_prev">◀ -1 kl.</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnStepPlayPause">⏯</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnStepFwdFrame" data-i18n="fx_step_next">+1 kl. ▶</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="btnStepFwdBig">+0.5s</button>
+            </div>
+            <span id="fxCurrentTimeBadge" class="fx-time-badge">0.00s / 0.00s</span>
+          </div>
+
+          <div id="fxTimelineWrap" class="fx-timeline-wrap hidden">
+            <div class="fx-timeline-track" id="fxTimelineTrack">
+              <div class="fx-timeline-playhead" id="fxTimelinePlayhead"></div>
+              <div class="fx-timeline-markers" id="fxTimelineMarkers"></div>
+            </div>
+          </div>
+
+          <div id="fxPreviewBar" class="fx-preview-bar hidden">
+            <div class="fx-mode-toggle">
+              <button type="button" id="btnFxViewOrig" class="seg-btn active" data-i18n="fx_view_orig">Oryginał (ustaw klatkę)</button>
+              <button type="button" id="btnFxViewRendered" class="seg-btn" disabled data-i18n="fx_view_rendered">⚡ Podgląd z FX</button>
+            </div>
+            <button type="button" id="btnRenderFxPreview" class="btn btn-sm btn-primary" data-i18n="fx_btn_render_preview">
+              🎬 Podgląd z efektami
+            </button>
+          </div>
+        </div>
+
+        <!-- Prawa kolumna: panel dodawania i lista efektów na klipie -->
+        <div id="fxEditorPanel" class="fx-editor-panel hidden">
+          <div class="fx-panel-header">
+            <h4 data-i18n="fx_panel_title">⚡ Efekty uderzenia (Impact FX)</h4>
+            <span class="fx-point-pill" id="fxPointCoords">X: 50% • Y: 50%</span>
+          </div>
+          <p class="fx-hint" id="fxPointHint" data-i18n="fx_point_hint">
+            Zatrzymaj na klatce uderzenia i kliknij kadr wideo (np. piłkę), aby ustawić środek efektu.
+          </p>
+
+          <div class="control-group">
+            <label for="fxTypeSelect" data-i18n="fx_lbl_type">Styl efektu</label>
+            <select id="fxTypeSelect" class="select"></select>
+            <small id="fxTypeDesc" class="fx-type-desc"></small>
+          </div>
+
+          <div class="control-group" id="fxColorGroup">
+            <div class="control-label-row">
+              <label data-i18n="fx_lbl_color">Kolor rozbłysku / fali</label>
+              <button type="button" id="btnFxCenterPoint" class="mini-chip" data-i18n="fx_btn_center">⌖ Wyśrodkuj</button>
+            </div>
+            <div id="fxColorSwatches" class="fx-color-swatches"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="fxIntensitySlider" data-i18n="fx_lbl_intensity">Siła efektu</label>
+                <span id="fxIntensityVal" class="value-badge">1.0x</span>
+              </div>
+              <input id="fxIntensitySlider" type="range" min="0.4" max="1.5" step="0.1" value="1.0" />
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="fxDurationSlider" data-i18n="fx_lbl_duration">Czas trwania</label>
+                <span id="fxDurationVal" class="value-badge">0.55s</span>
+              </div>
+              <input id="fxDurationSlider" type="range" min="0.2" max="1.5" step="0.05" value="0.55" />
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label for="fxSfxSelect" data-i18n="fx_lbl_sfx">Dźwięk uderzenia (SFX)</label>
+            <div class="fx-sfx-row">
+              <select id="fxSfxSelect" class="select"></select>
+              <button type="button" id="btnTestSfx" class="btn btn-sm btn-secondary" data-i18n-title="fx_test_sfx_title" title="Odsłuchaj wybrany dźwięk SFX">🔊</button>
+            </div>
+          </div>
+
+          <button type="button" id="btnAddEffect" class="btn btn-primary fx-add-btn">
+            ⚡ Dodaj efekt na 0.00s
+          </button>
+
+          <div class="fx-list-section">
+            <div class="fx-list-header">
+              <span data-i18n="fx_list_heading">Efekty na tym klipie</span>
+              <span id="fxListCount" class="count-pill">0</span>
+            </div>
+            <div id="fxListItems" class="fx-list-items"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

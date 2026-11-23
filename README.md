@@ -29,6 +29,7 @@ cd Video-Montage
 - **Batch clip import**: Drag & drop dozens of video files at once, or load an entire local folder from disk without copying files.
 - **Timeline & preview**: Auto-generated thumbnails, in-browser video preview modal, drag & drop reordering, A–Z / duration sorting, and random shuffle.
 - **30+ FFmpeg `xfade` transitions**: Includes a *Random smooth transitions* mode, adjustable transition duration, global video fade-in/out, and optional per-cut transition overrides.
+- **Impact FX & SFX Studio (New in v1.1.0)**: Add frame-accurate point effects directly inside the clip preview modal (with clickable `(X, Y)` targeting on the video frame, `±1 frame` stepping, and instant single-clip FX preview): *Combo Super Impact*, *Anamorphic Lens Flare*, *Punch Zoom + Camera Shake*, *Shockwave Ring + RGB Split*, *RGB Chromatic Glitch*, and *Micro Slow-Mo / Hitstop* — paired with built-in synthesized stereo SFX (*Whoosh → Bass Boom*, *Bass Boom*, *Impact Punch*, *Neon Energy Burst*, *Slow-Mo Bass Dive*) and a dedicated SFX volume slider.
 - **One continuous background music track**: Upload MP3/WAV/M4A/FLAC/OGG with audio preview, auto-looping for longer compilations, custom start time (seconds), fade-in/fade-out, and separate volume sliders for music and original clip audio (with one-click mute).
 - **Mixed aspect ratios**: `16:9` (1080p/720p), `9:16` (Reels/Shorts/TikTok), `1:1`, or `Match first clip`, with *Blurred BG*, *Fill (Crop)*, and *Black bars* fit modes.
 - **Large batch safe**: Automatically merges in intermediate batches when compiling > 12 clips to keep RAM usage low, applying one continuous soundtrack on the final pass.
@@ -92,6 +93,7 @@ All rendered compilations are saved in the `output/` folder inside the project d
 - **Masowe dodawanie klipów**: Drag & Drop wielu filmów naraz **lub** błyskawiczne wczytanie całego folderu z dysku bez kopiowania.
 - **Podgląd i kolejność**: miniatury, podgląd każdego klipu w oknie modalnym, zmiana kolejności metodą Drag & Drop, sortowanie A–Z / po czasie oraz losowanie kolejności.
 - **Ponad 30 przejść wideo (`xfade`)**: tryb *Losowe przejścia*, regulacja czasu przejścia oraz opcja nadpisania przejścia na konkretnym cięciu.
+- **Efekty uderzenia Impact FX & SFX (Nowość w v1.1.0)**: dodawanie efektów punktowych w podglądzie klipu z dokładnością co do 1 klatki, klikalnym celownikiem `(X, Y)` bezpośrednio na kadrze oraz szybkim podglądem pojedynczego klipu z efektami: *Combo (Rozbłysk + Punch + Fala)*, *Rozbłysk / Lens Flare*, *Punch Zoom + Camera Shake*, *Fala uderzeniowa + RGB Split*, *RGB Split / Glitch* oraz *Micro Slow-Mo / Hitstop* — wraz z wbudowanymi dźwiękami SFX (*Whoosh → Bass Boom*, *Bass Boom*, *Impact Punch*, *Neon Energy Burst*, *Slow-Mo Bass Dive*) i osobnym suwakiem głośności SFX.
 - **Jeden długi podkład muzyczny**: ciągła ścieżka przez całą kompilację z automatycznym zapętleniem, wyborem sekundy startu, fade-in/out oraz osobną głośnością podkładu i oryginalnego audio klipów.
 - **Formaty `16:9`, `9:16`, `1:1` i `Auto`** z dopasowaniem *Rozmyte tło (Blur)*, *Wypełnij (Crop)* oraz *Czarne pasy*.
 - **Przełącznik języka `PL | EN`** w prawym górnym rogu.

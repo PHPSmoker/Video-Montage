@@ -17,6 +17,9 @@
     clips: [],
     music: null,
     transitions: [],
+    effectPresets: [],
+    effectColors: [],
+    sfxPresets: [],
     outputs: [],
     fitMode: "blur",
     renderingJobId: null,
@@ -24,6 +27,14 @@
     dragSrcIndex: null,
     ffmpegInfo: null,
     lastResult: null,
+    // Stan edytora efektów w modalu
+    modalClipId: null,
+    fxTargetX: 0.5,
+    fxTargetY: 0.5,
+    fxSelectedColor: "gold",
+    fxPreviewUrl: null,
+    fxViewMode: "orig", // "orig" | "rendered"
+    sfxAudioPlayer: new Audio(),
   };
 
   // ── Elementy DOM ──────────────────────────────────────────────
@@ -71,6 +82,8 @@
     musicVolumeVal: $("musicVolumeVal"),
     origVolumeSlider: $("origVolumeSlider"),
     origVolumeVal: $("origVolumeVal"),
+    sfxVolumeSlider: $("sfxVolumeSlider"),
+    sfxVolumeVal: $("sfxVolumeVal"),
     btnMuteOrig: $("btnMuteOrig"),
     btnLowOrig: $("btnLowOrig"),
     btnFullOrig: $("btnFullOrig"),
@@ -116,10 +129,49 @@
 
     previewModal: $("previewModal"),
     modalBackdrop: $("modalBackdrop"),
+    modalContent: $("modalContent"),
+    modalBodyGrid: $("modalBodyGrid"),
     modalTitle: $("modalTitle"),
     modalSubtitle: $("modalSubtitle"),
+    modalVideoWrap: $("modalVideoWrap"),
     modalVideo: $("modalVideo"),
     btnCloseModal: $("btnCloseModal"),
+
+    // Elementy Impact FX Studio
+    fxTargetOverlay: $("fxTargetOverlay"),
+    fxReticle: $("fxReticle"),
+    fxTransportBar: $("fxTransportBar"),
+    btnStepBackBig: $("btnStepBackBig"),
+    btnStepBackFrame: $("btnStepBackFrame"),
+    btnStepPlayPause: $("btnStepPlayPause"),
+    btnStepFwdFrame: $("btnStepFwdFrame"),
+    btnStepFwdBig: $("btnStepFwdBig"),
+    fxCurrentTimeBadge: $("fxCurrentTimeBadge"),
+    fxTimelineWrap: $("fxTimelineWrap"),
+    fxTimelineTrack: $("fxTimelineTrack"),
+    fxTimelinePlayhead: $("fxTimelinePlayhead"),
+    fxTimelineMarkers: $("fxTimelineMarkers"),
+    fxPreviewBar: $("fxPreviewBar"),
+    btnFxViewOrig: $("btnFxViewOrig"),
+    btnFxViewRendered: $("btnFxViewRendered"),
+    btnRenderFxPreview: $("btnRenderFxPreview"),
+    fxEditorPanel: $("fxEditorPanel"),
+    fxPointCoords: $("fxPointCoords"),
+    fxPointHint: $("fxPointHint"),
+    fxTypeSelect: $("fxTypeSelect"),
+    fxTypeDesc: $("fxTypeDesc"),
+    fxColorGroup: $("fxColorGroup"),
+    fxColorSwatches: $("fxColorSwatches"),
+    btnFxCenterPoint: $("btnFxCenterPoint"),
+    fxIntensitySlider: $("fxIntensitySlider"),
+    fxIntensityVal: $("fxIntensityVal"),
+    fxDurationSlider: $("fxDurationSlider"),
+    fxDurationVal: $("fxDurationVal"),
+    fxSfxSelect: $("fxSfxSelect"),
+    btnTestSfx: $("btnTestSfx"),
+    btnAddEffect: $("btnAddEffect"),
+    fxListCount: $("fxListCount"),
+    fxListItems: $("fxListItems"),
 
     toastContainer: $("toastContainer"),
   };
@@ -218,10 +270,15 @@
     syncLangButtons();
     renderFfmpegBadge();
     populateTransitionsSelect();
+    populateFxControls();
     renderClips();
     renderOutputs();
     renderResultMeta();
     updateRenderButton();
+    if (state.modalClipId) {
+      renderModalFxList();
+      updateFxTimeUI();
+    }
   }
 
   // ── Ładowanie początkowe ──────────────────────────────────────
@@ -246,7 +303,11 @@
       }
 
       state.transitions = data.transitions || [];
+      state.effectPresets = data.effect_presets || [];
+      state.effectColors = data.effect_colors || [];
+      state.sfxPresets = data.sfx_presets || [];
       populateTransitionsSelect();
+      populateFxControls();
 
       state.clips = data.clips || [];
       state.music = data.music || null;
@@ -287,6 +348,19 @@
 
   // ── Kalkulacja czasu trwania kompilacji ───────────────────────
 
+  function estimateClipDuration(clip) {
+    let dur = clip.duration || 0;
+    const fxList = clip.effects || [];
+    for (const fx of fxList) {
+      if (fx.type === "slowmo_hit") {
+        const d = Math.min(dur, fx.duration || 0.6);
+        const speed = Math.max(0.28, Math.min(0.62, 0.65 - 0.25 * (fx.intensity || 1.0)));
+        dur += d * (1 / speed - 1);
+      }
+    }
+    return dur;
+  }
+
   function updateDurations() {
     const clips = state.clips;
     els.clipCountBadge.textContent = String(clips.length);
@@ -296,21 +370,22 @@
       return;
     }
 
-    const rawTotal = clips.reduce((acc, c) => acc + (c.duration || 0), 0);
+    const effDurs = clips.map(estimateClipDuration);
+    const rawTotal = effDurs.reduce((acc, d) => acc + d, 0);
     const globalTrans = els.transitionSelect.value;
     const reqDur = parseFloat(els.transitionDurationSlider.value) || 0;
 
-    let estTotal = clips[0].duration || 0;
+    let estTotal = effDurs[0] || 0;
     for (let i = 1; i < clips.length; i++) {
       const tName = clips[i].transition || globalTrans;
       let tDur = 0;
       if (tName !== "none" && reqDur > 0.05) {
-        const maxAllowed = Math.min((clips[i - 1].duration || 0) * 0.42, (clips[i].duration || 0) * 0.42);
+        const maxAllowed = Math.min(effDurs[i - 1] * 0.42, effDurs[i] * 0.42);
         if (maxAllowed >= 0.12) {
           tDur = Math.min(reqDur, maxAllowed);
         }
       }
-      estTotal += (clips[i].duration || 0) - tDur;
+      estTotal += effDurs[i] - tDur;
     }
 
     els.rawDurationText.textContent = formatDuration(rawTotal);
@@ -410,13 +485,7 @@
       durBadge.textContent = formatDuration(clip.duration);
       thumbBtn.appendChild(playOverlay);
       thumbBtn.appendChild(durBadge);
-      thumbBtn.addEventListener("click", () => {
-        openPreviewModal(
-          clip.name,
-          `${clip.width}×${clip.height} • ${formatDuration(clip.duration)} • ${formatSize(clip.size)}`,
-          clip.stream_url
-        );
-      });
+      thumbBtn.addEventListener("click", () => openClipFxModal(clip.id));
 
       // Info
       const info = document.createElement("div");
@@ -434,6 +503,15 @@
         <span class="badge">${clip.has_audio ? t("clip_has_audio") : t("clip_no_audio")}</span>
         <span class="badge">${formatSize(clip.size)}</span>
       `;
+      const fxCount = (clip.effects || []).length;
+      const btnFx = document.createElement("button");
+      btnFx.type = "button";
+      btnFx.className = `clip-fx-btn ${fxCount > 0 ? "has-fx" : ""}`;
+      btnFx.textContent = fxCount > 0 ? t("clip_fx_btn_count", { n: fxCount }) : t("clip_fx_btn");
+      btnFx.title = t("clip_fx_btn_title");
+      btnFx.addEventListener("click", () => openClipFxModal(clip.id));
+      metaRow.appendChild(btnFx);
+
       if (idx > 0) {
         metaRow.appendChild(buildClipTransitionSelect(clip));
       }
@@ -770,6 +848,7 @@
       video_fade_in: parseFloat(els.videoFadeInSlider.value) || 0,
       video_fade_out: parseFloat(els.videoFadeOutSlider.value) || 0,
       orig_audio_volume: (parseFloat(els.origVolumeSlider.value) || 0) / 100,
+      sfx_volume: (parseFloat(els.sfxVolumeSlider.value) || 0) / 100,
       music_volume: (parseFloat(els.musicVolumeSlider.value) || 0) / 100,
       music_start: Math.max(0, parseFloat(els.musicStartInput.value) || 0),
       loop_music: els.loopMusicCheck.checked,
@@ -860,9 +939,384 @@
     els.resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  // ── Modal podglądu ────────────────────────────────────────────
+  // ── Modal podglądu i Edytor Efektów Impact FX ─────────────────
+
+  function getActiveModalClip() {
+    if (!state.modalClipId) return null;
+    return state.clips.find((c) => c.id === state.modalClipId) || null;
+  }
+
+  function fxLabel(preset) {
+    if (!preset) return "";
+    return getLang() === "en" ? preset.label_en || preset.label : preset.label;
+  }
+
+  function fxDesc(preset) {
+    if (!preset) return "";
+    return getLang() === "en" ? preset.description_en || preset.description : preset.description;
+  }
+
+  function colorHex(colorId) {
+    const found = state.effectColors.find((c) => c.id === colorId);
+    return found ? found.hex : "#ffd15c";
+  }
+
+  function sfxLabel(sfxId) {
+    const found = state.sfxPresets.find((s) => s.id === sfxId);
+    if (!found) return sfxId || "";
+    return getLang() === "en" ? found.label_en || found.label : found.label;
+  }
+
+  function populateFxControls() {
+    if (!state.effectPresets.length) return;
+    const prevType = els.fxTypeSelect.value || "super_impact";
+    els.fxTypeSelect.innerHTML = "";
+    for (const p of state.effectPresets) {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = `${p.icon || "⚡"} ${fxLabel(p)}`;
+      if (p.id === prevType) opt.selected = true;
+      els.fxTypeSelect.appendChild(opt);
+    }
+
+    const prevSfx = els.fxSfxSelect.value || "whoosh_boom";
+    els.fxSfxSelect.innerHTML = "";
+    for (const s of state.sfxPresets) {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = getLang() === "en" ? s.label_en || s.label : s.label;
+      if (s.id === prevSfx) opt.selected = true;
+      els.fxSfxSelect.appendChild(opt);
+    }
+
+    renderColorSwatches();
+    syncFxPresetDetails(false);
+  }
+
+  function renderColorSwatches() {
+    els.fxColorSwatches.innerHTML = "";
+    for (const c of state.effectColors) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `fx-swatch ${state.fxSelectedColor === c.id ? "active" : ""}`;
+      btn.style.background = c.hex;
+      btn.style.color = c.hex;
+      btn.title = getLang() === "en" ? c.label_en || c.label : c.label;
+      btn.addEventListener("click", () => {
+        state.fxSelectedColor = c.id;
+        renderColorSwatches();
+        updateReticleVisual();
+      });
+      els.fxColorSwatches.appendChild(btn);
+    }
+  }
+
+  function syncFxPresetDetails(applyDefaults = true) {
+    const preset = state.effectPresets.find((p) => p.id === els.fxTypeSelect.value);
+    if (!preset) return;
+    els.fxTypeDesc.textContent = fxDesc(preset);
+    els.fxColorGroup.classList.toggle("hidden", !preset.uses_color);
+    els.fxPointHint.classList.toggle("hidden", !preset.uses_point);
+    els.fxTargetOverlay.classList.toggle("hidden", !state.modalClipId || state.fxViewMode !== "orig" || !preset.uses_point);
+
+    if (applyDefaults) {
+      if (preset.default_duration) {
+        els.fxDurationSlider.value = String(preset.default_duration);
+        els.fxDurationVal.textContent = `${preset.default_duration}s`;
+      }
+      if (preset.default_color) {
+        state.fxSelectedColor = preset.default_color;
+        renderColorSwatches();
+      }
+      if (preset.default_sfx) {
+        els.fxSfxSelect.value = preset.default_sfx;
+      }
+    }
+    updateReticleVisual();
+  }
+
+  function getRenderedVideoBox() {
+    const video = els.modalVideo;
+    const overlayRect = els.fxTargetOverlay.getBoundingClientRect();
+    const vidRect = video.getBoundingClientRect();
+    const vw = video.videoWidth || 16;
+    const vh = video.videoHeight || 9;
+    const vidAr = vw / vh;
+    const boxAr = vidRect.width / Math.max(1, vidRect.height);
+
+    let drawW, drawH, offX, offY;
+    if (boxAr > vidAr) {
+      drawH = vidRect.height;
+      drawW = drawH * vidAr;
+      offX = (vidRect.width - drawW) / 2;
+      offY = 0;
+    } else {
+      drawW = vidRect.width;
+      drawH = drawW / vidAr;
+      offX = 0;
+      offY = (vidRect.height - drawH) / 2;
+    }
+    return {
+      left: vidRect.left - overlayRect.left + offX,
+      top: vidRect.top - overlayRect.top + offY,
+      width: drawW,
+      height: drawH,
+      overlayRect,
+    };
+  }
+
+  function updateReticleVisual() {
+    const hex = colorHex(state.fxSelectedColor);
+    els.fxPointCoords.textContent = `X: ${Math.round(state.fxTargetX * 100)}% • Y: ${Math.round(state.fxTargetY * 100)}%`;
+    els.fxReticle.style.borderColor = hex;
+    els.fxReticle.style.color = hex;
+    els.fxReticle.style.boxShadow = `0 0 14px ${hex}, inset 0 0 8px ${hex}`;
+
+    if (els.fxTargetOverlay.classList.contains("hidden")) return;
+    const box = getRenderedVideoBox();
+    if (box.width > 10 && box.height > 10) {
+      els.fxReticle.style.left = `${box.left + state.fxTargetX * box.width}px`;
+      els.fxReticle.style.top = `${box.top + state.fxTargetY * box.height}px`;
+    } else {
+      els.fxReticle.style.left = `${state.fxTargetX * 100}%`;
+      els.fxReticle.style.top = `${state.fxTargetY * 100}%`;
+    }
+  }
+
+  function updateFxTimeUI() {
+    const clip = getActiveModalClip();
+    if (!clip) return;
+    const cur = Number.isFinite(els.modalVideo.currentTime) ? els.modalVideo.currentTime : 0;
+    const dur = (state.fxViewMode === "orig" ? clip.duration : els.modalVideo.duration) || clip.duration || 0.1;
+    els.fxCurrentTimeBadge.textContent = `${cur.toFixed(2)}s / ${dur.toFixed(2)}s`;
+    const pct = Math.max(0, Math.min(100, (cur / Math.max(0.05, dur)) * 100));
+    els.fxTimelinePlayhead.style.left = `${pct}%`;
+    els.btnAddEffect.textContent = t("fx_add_btn", { t: cur.toFixed(2) });
+  }
+
+  function renderModalFxList() {
+    const clip = getActiveModalClip();
+    if (!clip) return;
+    const fxList = clip.effects || [];
+    els.fxListCount.textContent = String(fxList.length);
+    els.fxListItems.innerHTML = "";
+    els.fxTimelineMarkers.innerHTML = "";
+
+    const dur = Math.max(0.1, clip.duration || 1);
+
+    if (!fxList.length) {
+      els.fxListItems.innerHTML = `<div class="fx-list-empty">${t("fx_list_empty")}</div>`;
+      return;
+    }
+
+    for (const fx of fxList) {
+      const preset = state.effectPresets.find((p) => p.id === fx.type);
+      const hex = colorHex(fx.color);
+
+      // Pin na osi czasu
+      const pin = document.createElement("button");
+      pin.type = "button";
+      pin.className = "fx-marker-pin";
+      pin.style.left = `${Math.max(0, Math.min(100, (fx.time / dur) * 100))}%`;
+      pin.style.background = hex;
+      pin.style.color = hex;
+      pin.title = `${preset ? preset.icon : "⚡"} ${fxLabel(preset) || fx.type} @ ${fx.time.toFixed(2)}s`;
+      pin.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (state.fxViewMode !== "orig") switchFxViewMode("orig");
+        els.modalVideo.currentTime = fx.time;
+        els.modalVideo.pause();
+        state.fxTargetX = fx.x ?? 0.5;
+        state.fxTargetY = fx.y ?? 0.5;
+        updateReticleVisual();
+        updateFxTimeUI();
+      });
+      els.fxTimelineMarkers.appendChild(pin);
+
+      // Wiersz na liście
+      const row = document.createElement("div");
+      row.className = "fx-item-row";
+
+      const main = document.createElement("div");
+      main.className = "fx-item-main";
+      main.title = t("fx_jump_title");
+      main.addEventListener("click", () => {
+        if (state.fxViewMode !== "orig") switchFxViewMode("orig");
+        els.modalVideo.currentTime = fx.time;
+        els.modalVideo.pause();
+        state.fxTargetX = fx.x ?? 0.5;
+        state.fxTargetY = fx.y ?? 0.5;
+        updateReticleVisual();
+        updateFxTimeUI();
+      });
+
+      const dot = document.createElement("span");
+      dot.className = "fx-item-dot";
+      dot.style.background = hex;
+      dot.style.boxShadow = `0 0 8px ${hex}`;
+
+      const txt = document.createElement("div");
+      txt.className = "fx-item-text";
+      const sfxTxt = fx.sfx && fx.sfx !== "none" ? ` • 🔊 ${sfxLabel(fx.sfx)}` : "";
+      txt.innerHTML = `
+        <strong>${preset ? preset.icon : "⚡"} ${fxLabel(preset) || fx.type}</strong>
+        <span>@${fx.time.toFixed(2)}s • ${fx.duration}s • ${fx.intensity}x${sfxTxt}</span>
+      `;
+
+      main.append(dot, txt);
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "icon-btn icon-btn-del";
+      btnDel.textContent = "✕";
+      btnDel.title = t("fx_delete_title");
+      btnDel.addEventListener("click", () => removeEffectFromModalClip(fx.id));
+
+      row.append(main, btnDel);
+      els.fxListItems.appendChild(row);
+    }
+  }
+
+  async function persistClipEffects(clip, effectsArray) {
+    try {
+      const updated = await apiJson(`/api/clips/${clip.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ effects: effectsArray }),
+      });
+      clip.effects = updated.effects || [];
+      renderModalFxList();
+      renderClips();
+    } catch (err) {
+      toast(t("toast_fx_save_err", { err: err.message }), "err");
+    }
+  }
+
+  async function addEffectToModalClip() {
+    const clip = getActiveModalClip();
+    if (!clip) return;
+    if (state.fxViewMode !== "orig") {
+      switchFxViewMode("orig");
+    }
+    const curTime = Math.max(0, Math.min(clip.duration || 0, els.modalVideo.currentTime || 0));
+    const newFx = {
+      type: els.fxTypeSelect.value || "super_impact",
+      time: Number(curTime.toFixed(3)),
+      duration: parseFloat(els.fxDurationSlider.value) || 0.55,
+      intensity: parseFloat(els.fxIntensitySlider.value) || 1.0,
+      x: Number(state.fxTargetX.toFixed(4)),
+      y: Number(state.fxTargetY.toFixed(4)),
+      color: state.fxSelectedColor || "gold",
+      sfx: els.fxSfxSelect.value || "none",
+      sfx_volume: 0.9,
+    };
+    const nextList = [...(clip.effects || []), newFx];
+    await persistClipEffects(clip, nextList);
+    toast(t("toast_fx_added", { t: curTime.toFixed(2) }), "ok");
+  }
+
+  async function removeEffectFromModalClip(fxId) {
+    const clip = getActiveModalClip();
+    if (!clip) return;
+    const nextList = (clip.effects || []).filter((e) => e.id !== fxId);
+    await persistClipEffects(clip, nextList);
+    toast(t("toast_fx_removed"));
+  }
+
+  function switchFxViewMode(mode) {
+    const clip = getActiveModalClip();
+    if (!clip) return;
+    state.fxViewMode = mode;
+    const isOrig = mode === "orig";
+    els.btnFxViewOrig.classList.toggle("active", isOrig);
+    els.btnFxViewRendered.classList.toggle("active", !isOrig);
+
+    const prevTime = els.modalVideo.currentTime || 0;
+    els.modalVideo.src = isOrig ? clip.stream_url : (state.fxPreviewUrl || clip.stream_url);
+    els.modalVideo.load();
+    if (isOrig) {
+      els.modalVideo.currentTime = Math.min(prevTime, clip.duration || prevTime);
+    } else {
+      els.modalVideo.play().catch(() => {});
+    }
+    syncFxPresetDetails(false);
+    updateFxTimeUI();
+  }
+
+  async function renderSingleClipFxPreview() {
+    const clip = getActiveModalClip();
+    if (!clip) return;
+    if (!(clip.effects || []).length) {
+      toast(t("toast_fx_preview_empty"), "err");
+      return;
+    }
+    els.btnRenderFxPreview.disabled = true;
+    els.btnRenderFxPreview.textContent = t("fx_btn_rendering_preview");
+    try {
+      const res = await apiJson(`/api/clips/${clip.id}/preview-fx`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          effects: clip.effects,
+          sfx_volume: (parseFloat(els.sfxVolumeSlider.value) || 100) / 100,
+        }),
+      });
+      state.fxPreviewUrl = res.preview_url;
+      els.btnFxViewRendered.disabled = false;
+      switchFxViewMode("rendered");
+      toast(t("toast_fx_preview_ready"), "ok");
+    } catch (err) {
+      toast(t("toast_fx_preview_err", { err: err.message }), "err");
+    } finally {
+      els.btnRenderFxPreview.disabled = false;
+      els.btnRenderFxPreview.textContent = t("fx_btn_render_preview");
+    }
+  }
+
+  function openClipFxModal(clipId) {
+    const clip = state.clips.find((c) => c.id === clipId);
+    if (!clip) return;
+    state.modalClipId = clip.id;
+    state.fxTargetX = 0.5;
+    state.fxTargetY = 0.5;
+    state.fxPreviewUrl = null;
+    state.fxViewMode = "orig";
+
+    els.modalContent.classList.add("modal-fx-wide");
+    els.modalBodyGrid.classList.add("with-fx");
+    els.fxTransportBar.classList.remove("hidden");
+    els.fxTimelineWrap.classList.remove("hidden");
+    els.fxPreviewBar.classList.remove("hidden");
+    els.fxEditorPanel.classList.remove("hidden");
+
+    els.btnFxViewOrig.classList.add("active");
+    els.btnFxViewRendered.classList.remove("active");
+    els.btnFxViewRendered.disabled = true;
+
+    els.modalTitle.textContent = clip.name;
+    els.modalSubtitle.textContent = `${clip.width}×${clip.height} • ${formatDuration(clip.duration)} • ${Math.round(clip.fps || 30)} fps • ${formatSize(clip.size)}`;
+    els.modalVideo.src = clip.stream_url;
+    els.previewModal.classList.remove("hidden");
+
+    syncFxPresetDetails(false);
+    renderModalFxList();
+    updateFxTimeUI();
+    els.modalVideo.play().catch(() => {});
+  }
 
   function openPreviewModal(title, subtitle, videoUrl) {
+    state.modalClipId = null;
+    state.fxPreviewUrl = null;
+    state.fxViewMode = "orig";
+
+    els.modalContent.classList.remove("modal-fx-wide");
+    els.modalBodyGrid.classList.remove("with-fx");
+    els.fxTargetOverlay.classList.add("hidden");
+    els.fxTransportBar.classList.add("hidden");
+    els.fxTimelineWrap.classList.add("hidden");
+    els.fxPreviewBar.classList.add("hidden");
+    els.fxEditorPanel.classList.add("hidden");
+
     els.modalTitle.textContent = title;
     els.modalSubtitle.textContent = subtitle;
     els.modalVideo.src = videoUrl;
@@ -871,6 +1325,8 @@
   }
 
   function closePreviewModal() {
+    state.modalClipId = null;
+    state.sfxAudioPlayer.pause();
     els.modalVideo.pause();
     els.modalVideo.removeAttribute("src");
     els.modalVideo.load();
@@ -1041,11 +1497,14 @@
 
   bindSlider(els.musicVolumeSlider, els.musicVolumeVal, "%");
   bindSlider(els.origVolumeSlider, els.origVolumeVal, "%");
+  bindSlider(els.sfxVolumeSlider, els.sfxVolumeVal, "%");
   bindSlider(els.musicFadeInSlider, els.musicFadeInVal, "s");
   bindSlider(els.musicFadeOutSlider, els.musicFadeOutVal, "s");
   bindSlider(els.transitionDurationSlider, els.transitionDurationVal, "s", updateDurations);
   bindSlider(els.videoFadeInSlider, els.videoFadeInVal, "s");
   bindSlider(els.videoFadeOutSlider, els.videoFadeOutVal, "s");
+  bindSlider(els.fxIntensitySlider, els.fxIntensityVal, "x");
+  bindSlider(els.fxDurationSlider, els.fxDurationVal, "s");
 
   els.transitionSelect.addEventListener("change", updateDurations);
 
@@ -1093,9 +1552,89 @@
   els.btnOpenResultFolder.addEventListener("click", openOutputFolder);
   els.btnRefreshOutputs.addEventListener("click", refreshOutputs);
 
-  // Modal podglądu
+  // Modal podglądu & Edytor Efektów Impact FX
   els.btnCloseModal.addEventListener("click", closePreviewModal);
   els.modalBackdrop.addEventListener("click", closePreviewModal);
+
+  els.modalVideo.addEventListener("timeupdate", updateFxTimeUI);
+  els.modalVideo.addEventListener("loadedmetadata", () => {
+    updateFxTimeUI();
+    updateReticleVisual();
+  });
+  window.addEventListener("resize", () => {
+    if (state.modalClipId) updateReticleVisual();
+  });
+
+  // Kliknięcie w kadr wideo ustawia punkt uderzenia (X, Y)
+  els.fxTargetOverlay.addEventListener("click", (e) => {
+    const box = getRenderedVideoBox();
+    const relX = (e.clientX - box.overlayRect.left - box.left) / Math.max(1, box.width);
+    const relY = (e.clientY - box.overlayRect.top - box.top) / Math.max(1, box.height);
+    state.fxTargetX = Math.max(0.02, Math.min(0.98, relX));
+    state.fxTargetY = Math.max(0.02, Math.min(0.98, relY));
+    updateReticleVisual();
+  });
+
+  els.btnFxCenterPoint.addEventListener("click", () => {
+    state.fxTargetX = 0.5;
+    state.fxTargetY = 0.5;
+    updateReticleVisual();
+  });
+
+  // Precyzyjne przesuwanie klatek
+  const stepVideo = (deltaSec) => {
+    els.modalVideo.pause();
+    const dur = els.modalVideo.duration || 0;
+    els.modalVideo.currentTime = Math.max(0, Math.min(dur, (els.modalVideo.currentTime || 0) + deltaSec));
+    updateFxTimeUI();
+  };
+  els.btnStepBackBig.addEventListener("click", () => stepVideo(-0.5));
+  els.btnStepBackFrame.addEventListener("click", () => {
+    const clip = getActiveModalClip();
+    const fps = clip && clip.fps > 10 ? clip.fps : 30;
+    stepVideo(-1 / fps);
+  });
+  els.btnStepPlayPause.addEventListener("click", () => {
+    if (els.modalVideo.paused) els.modalVideo.play().catch(() => {});
+    else els.modalVideo.pause();
+  });
+  els.btnStepFwdFrame.addEventListener("click", () => {
+    const clip = getActiveModalClip();
+    const fps = clip && clip.fps > 10 ? clip.fps : 30;
+    stepVideo(1 / fps);
+  });
+  els.btnStepFwdBig.addEventListener("click", () => stepVideo(0.5));
+
+  // Kliknięcie w pasek osi czasu efektów przewija wideo
+  els.fxTimelineTrack.addEventListener("click", (e) => {
+    const clip = getActiveModalClip();
+    if (!clip) return;
+    const rect = els.fxTimelineTrack.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const dur = (state.fxViewMode === "orig" ? clip.duration : els.modalVideo.duration) || clip.duration || 1;
+    els.modalVideo.currentTime = frac * dur;
+    updateFxTimeUI();
+  });
+
+  els.fxTypeSelect.addEventListener("change", () => syncFxPresetDetails(true));
+  els.btnAddEffect.addEventListener("click", addEffectToModalClip);
+  els.btnRenderFxPreview.addEventListener("click", renderSingleClipFxPreview);
+  els.btnFxViewOrig.addEventListener("click", () => switchFxViewMode("orig"));
+  els.btnFxViewRendered.addEventListener("click", () => {
+    if (state.fxPreviewUrl) switchFxViewMode("rendered");
+  });
+
+  // Odsłuch dźwięku SFX
+  els.btnTestSfx.addEventListener("click", () => {
+    const sfxId = els.fxSfxSelect.value;
+    if (!sfxId || sfxId === "none") return;
+    state.sfxAudioPlayer.pause();
+    state.sfxAudioPlayer.src = `/api/sfx/${encodeURIComponent(sfxId)}?v=1`;
+    state.sfxAudioPlayer.volume = Math.min(1, (parseFloat(els.sfxVolumeSlider.value) || 100) / 100);
+    state.sfxAudioPlayer.currentTime = 0;
+    state.sfxAudioPlayer.play().catch(() => {});
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !els.previewModal.classList.contains("hidden")) {
       closePreviewModal();
