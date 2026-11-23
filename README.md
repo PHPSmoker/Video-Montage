@@ -143,5 +143,14 @@ W folderze `output/` w katalogu projektu. Gotowy film możesz też od razu obejr
 
 ---
 
+## 🧩 Related Projects / Ekosystem AI Video Studio
+
+**Video Montage Studio (`Video-Montage`)** works standalone and also powers the local AI video editing ecosystem:
+- ✂️ **[EventCut Studio (`Video-Trimmer`)](https://github.com/PHPSmoker/Video-Trimmer)** — lossless & frame-exact batch video trimmer (great for prepping clips before montage).
+- 🎞️ **[Video Montage Studio (`Video-Montage`)](https://github.com/PHPSmoker/Video-Montage)** *(this repo)* — compilation builder with 30+ `xfade` transitions, **Impact FX & SFX**, and continuous background music.
+- 🤖 **[AI Video Director MCP (`Video-Director-MCP`)](https://github.com/PHPSmoker/Video-Director-MCP)** — local MCP server & AI Director skill that connects both apps so an AI agent can watch storyboards, detect highlights, trim clips, and render finished edits automatically.
+
+---
+
 ## License
 [MIT](LICENSE)
