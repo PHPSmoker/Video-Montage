@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 VENV_PY=".venv/bin/python"
-DEPS_MARK=".venv/.deps_installed"
+DEPS_MARK=".venv/.deps_installed_v2"
 
 if [ ! -x "$VENV_PY" ] || [ ! -f "$DEPS_MARK" ]; then
     echo "================================================================"

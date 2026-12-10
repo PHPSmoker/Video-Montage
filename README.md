@@ -1,6 +1,6 @@
 # 🎬 Video Montage Studio (FFmpeg) — EN / PL
 
-Local web app built with **Python (FastAPI)** and **FFmpeg** for batch-merging trimmed video clips into one compilation with smooth `xfade` transitions and a single continuous background music track.
+Local web app built with **Python (FastAPI)** and **FFmpeg** for batch-merging trimmed video clips into one compilation with smooth `xfade` transitions, **Impact FX & SFX**, **AI Kinetic Song Lyrics**, and a single continuous background music track.
 
 - **Zero manual FFmpeg setup** — automatically uses your local FFmpeg if installed, or downloads static `ffmpeg` + `ffprobe` automatically on first run (`static-ffmpeg`).
 - **Built-in `PL | EN` language switcher** in the top bar (auto-detects browser language and remembers your choice).
@@ -29,7 +29,8 @@ cd Video-Montage
 - **Batch clip import**: Drag & drop dozens of video files at once, or load an entire local folder from disk without copying files.
 - **Timeline & preview**: Auto-generated thumbnails, in-browser video preview modal, drag & drop reordering, A–Z / duration sorting, and random shuffle.
 - **30+ FFmpeg `xfade` transitions**: Includes a *Random smooth transitions* mode, adjustable transition duration, global video fade-in/out, and optional per-cut transition overrides.
-- **Impact FX & SFX Studio (New in v1.1.0)**: Add frame-accurate point effects directly inside the clip preview modal (with clickable `(X, Y)` targeting on the video frame, `±1 frame` stepping, and instant single-clip FX preview): *Combo Super Impact*, *Anamorphic Lens Flare*, *Punch Zoom + Camera Shake*, *Shockwave Ring + RGB Split*, *RGB Chromatic Glitch*, and *Micro Slow-Mo / Hitstop* — paired with built-in synthesized stereo SFX (*Whoosh → Bass Boom*, *Bass Boom*, *Impact Punch*, *Neon Energy Burst*, *Slow-Mo Bass Dive*) and a dedicated SFX volume slider.
+- **Kinetic Song Lyrics & AI Auto-Sync (New in v1.2.0)**: Automatically transcribe and word-sync vocals from your background music track locally via `faster-whisper` (with disk caching), or paste/edit manual timestamps (`LRC`, `SRT`, or `start-end | text`) before rendering. Includes **7 typography & blend styles** (*Text Cutout* with dark moody BG + natural vivid clip inside giant drifting letters, *Light Drift* Screen-blend glow, *Kinetic Bold*, *Neon Glow*, *Glass Cinema*, *Karaoke Highlight*, and *Minimal Clean*), 3 screen positions, 7 accent colors, text scale, timing sync offset, and language selection (`Auto` / `EN` / `PL`).
+- **Impact FX & SFX Studio (v1.1.0)**: Add frame-accurate point effects directly inside the clip preview modal (with clickable `(X, Y)` targeting on the video frame, `±1 frame` stepping, and instant single-clip FX preview): *Combo Super Impact*, *Anamorphic Lens Flare*, *Punch Zoom + Camera Shake*, *Shockwave Ring + RGB Split*, *RGB Chromatic Glitch*, and *Micro Slow-Mo / Hitstop* — paired with built-in synthesized stereo SFX (*Whoosh → Bass Boom*, *Bass Boom*, *Impact Punch*, *Neon Energy Burst*, *Slow-Mo Bass Dive*) and a dedicated SFX volume slider.
 - **One continuous background music track**: Upload MP3/WAV/M4A/FLAC/OGG with audio preview, auto-looping for longer compilations, custom start time (seconds), fade-in/fade-out, and separate volume sliders for music and original clip audio (with one-click mute).
 - **Mixed aspect ratios**: `16:9` (1080p/720p), `9:16` (Reels/Shorts/TikTok), `1:1`, or `Match first clip`, with *Blurred BG*, *Fill (Crop)*, and *Black bars* fit modes.
 - **Large batch safe**: Automatically merges in intermediate batches when compiling > 12 clips to keep RAM usage low, applying one continuous soundtrack on the final pass.
@@ -72,6 +73,12 @@ When compiling more than 12 clips, the engine automatically renders them in inte
 </details>
 
 <details>
+<summary><strong>How does automatic song lyrics sync work? Does it need an API key?</strong></summary>
+
+No API key or cloud account is required! Word-level vocal transcription runs 100% locally using `faster-whisper` (the small Whisper model is downloaded automatically on first use and cached locally, along with transcription results per track segment). You can also click **✨ Detect lyrics from music** to preview and tweak words/timestamps before rendering, or paste your own `LRC` / `SRT` / `start-end | text` cues directly.
+</details>
+
+<details>
 <summary><strong>Where are finished videos saved?</strong></summary>
 
 All rendered compilations are saved in the `output/` folder inside the project directory. You can also preview and download them directly in the browser, or click **📁 Output folder** in the top bar.
@@ -93,7 +100,8 @@ All rendered compilations are saved in the `output/` folder inside the project d
 - **Masowe dodawanie klipów**: Drag & Drop wielu filmów naraz **lub** błyskawiczne wczytanie całego folderu z dysku bez kopiowania.
 - **Podgląd i kolejność**: miniatury, podgląd każdego klipu w oknie modalnym, zmiana kolejności metodą Drag & Drop, sortowanie A–Z / po czasie oraz losowanie kolejności.
 - **Ponad 30 przejść wideo (`xfade`)**: tryb *Losowe przejścia*, regulacja czasu przejścia oraz opcja nadpisania przejścia na konkretnym cięciu.
-- **Efekty uderzenia Impact FX & SFX (Nowość w v1.1.0)**: dodawanie efektów punktowych w podglądzie klipu z dokładnością co do 1 klatki, klikalnym celownikiem `(X, Y)` bezpośrednio na kadrze oraz szybkim podglądem pojedynczego klipu z efektami: *Combo (Rozbłysk + Punch + Fala)*, *Rozbłysk / Lens Flare*, *Punch Zoom + Camera Shake*, *Fala uderzeniowa + RGB Split*, *RGB Split / Glitch* oraz *Micro Slow-Mo / Hitstop* — wraz z wbudowanymi dźwiękami SFX (*Whoosh → Bass Boom*, *Bass Boom*, *Impact Punch*, *Neon Energy Burst*, *Slow-Mo Bass Dive*) i osobnym suwakiem głośności SFX.
+- **Kinetyczne napisy piosenki / Kinetic Lyrics (Nowość w v1.2.0)**: automatyczne, lokalne rozpoznawanie i synchronizacja słów z podkładu muzycznego przez `faster-whisper` (z cache'owaniem wyników) **lub** ręczne wklejenie/edycja timestampów (`LRC`, `SRT` lub `start-end | tekst`) przed renderem. Do wyboru **7 stylów napisów** (*Text Cutout* — ciemny kadr i naturalny kolor klipu w wielkich przesuwających się literach, *Light Drift* z trybem Screen, *Kinetic Bold*, *Neon Glow*, *Glass Cinema*, *Karaoke Highlight*, *Minimal Clean*), 3 pozycje na ekranie, 7 kolorów akcentu, rozmiar tekstu, przesunięcie synchronizacji (offset) i wybór języka (`Auto` / `EN` / `PL`).
+- **Efekty uderzenia Impact FX & SFX (v1.1.0)**: dodawanie efektów punktowych w podglądzie klipu z dokładnością co do 1 klatki, klikalnym celownikiem `(X, Y)` bezpośrednio na kadrze oraz szybkim podglądem pojedynczego klipu z efektami: *Combo (Rozbłysk + Punch + Fala)*, *Rozbłysk / Lens Flare*, *Punch Zoom + Camera Shake*, *Fala uderzeniowa + RGB Split*, *RGB Split / Glitch* oraz *Micro Slow-Mo / Hitstop* — wraz z wbudowanymi dźwiękami SFX (*Whoosh → Bass Boom*, *Bass Boom*, *Impact Punch*, *Neon Energy Burst*, *Slow-Mo Bass Dive*) i osobnym suwakiem głośności SFX.
 - **Jeden długi podkład muzyczny**: ciągła ścieżka przez całą kompilację z automatycznym zapętleniem, wyborem sekundy startu, fade-in/out oraz osobną głośnością podkładu i oryginalnego audio klipów.
 - **Formaty `16:9`, `9:16`, `1:1` i `Auto`** z dopasowaniem *Rozmyte tło (Blur)*, *Wypełnij (Crop)* oraz *Czarne pasy*.
 - **Przełącznik języka `PL | EN`** w prawym górnym rogu.
@@ -136,6 +144,12 @@ Powyżej 12 klipów silnik automatycznie łączy materiał etapami (batching), d
 </details>
 
 <details>
+<summary><strong>Jak działa automatyczne wykrywanie tekstu piosenki? Czy wymaga klucza API?</strong></summary>
+
+Nie wymaga żadnego klucza API ani płatnego konta! Transkrypcja wokalu z dokładnością do słowa działa w 100% lokalnie przez `faster-whisper` (przy pierwszym użyciu model Whisper pobiera się automatycznie, a wyniki dla danego fragmentu utworu są zapamiętywane w lokalnym cache). Możesz też kliknąć **✨ Wykryj słowa z muzyki**, poprawić wykryty tekst przed renderem albo wkleić własne napisy w formacie `LRC`, `SRT` lub `start-end | tekst`.
+</details>
+
+<details>
 <summary><strong>Gdzie zapisują się gotowe kompilacje?</strong></summary>
 
 W folderze `output/` w katalogu projektu. Gotowy film możesz też od razu obejrzeć w przeglądarce, pobrać przyciskiem **⬇ Pobierz MP4** lub otworzyć folder przyciskiem **📁 Folder output**.
@@ -147,7 +161,7 @@ W folderze `output/` w katalogu projektu. Gotowy film możesz też od razu obejr
 
 **Video Montage Studio (`Video-Montage`)** works standalone and also powers the local AI video editing ecosystem:
 - ✂️ **[EventCut Studio (`Video-Trimmer`)](https://github.com/PHPSmoker/Video-Trimmer)** — lossless & frame-exact batch video trimmer (great for prepping clips before montage).
-- 🎞️ **[Video Montage Studio (`Video-Montage`)](https://github.com/PHPSmoker/Video-Montage)** *(this repo)* — compilation builder with 30+ `xfade` transitions, **Impact FX & SFX**, and continuous background music.
+- 🎞️ **[Video Montage Studio (`Video-Montage`)](https://github.com/PHPSmoker/Video-Montage)** *(this repo)* — compilation builder with 30+ `xfade` transitions, **Impact FX & SFX**, **AI Kinetic Song Lyrics**, and continuous background music.
 - 🤖 **[AI Video Director MCP (`Video-Director-MCP`)](https://github.com/PHPSmoker/Video-Director-MCP)** — local MCP server & AI Director skill that connects both apps so an AI agent can watch storyboards, detect highlights, trim clips, and render finished edits automatically.
 
 ---

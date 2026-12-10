@@ -38,6 +38,14 @@ from ffmpeg_utils import (
     probe_audio,
     probe_video,
 )
+from lyrics_engine import (
+    LYRICS_COLORS,
+    LYRICS_POSITIONS,
+    LYRICS_STYLES,
+    LyricsConfig,
+    is_whisper_available,
+    transcribe_music_lyrics,
+)
 from montage_engine import (
     TRANSITIONS,
     ClipInput,
@@ -203,6 +211,28 @@ class RenderRequest(BaseModel):
     music_fade_in: float = 1.5
     music_fade_out: float = 2.5
     output_name: str | None = None
+    # Kinetyczne napisy piosenki (Kinetic Lyrics)
+    lyrics_enabled: bool = False
+    lyrics_mode: str = "auto"  # auto | manual
+    lyrics_style: str = "text_cutout"
+    lyrics_position: str = "upper"
+    lyrics_accent_color: str = "cyan"
+    lyrics_scale: float = 1.0
+    lyrics_offset: float = 0.0
+    lyrics_language: str | None = None
+    lyrics_model_size: str = "small"
+    lyrics_prompt: str | None = None
+    lyrics_text: str | None = None
+    lyrics_cues: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TranscribeLyricsRequest(BaseModel):
+    music_start: float = 0.0
+    duration: float = 30.0
+    loop_music: bool = True
+    language: str | None = None
+    model_size: str = "small"
+    prompt: str | None = None
 
 
 # ─── Endpointy UI & Status ────────────────────────────────────────────────────
@@ -245,6 +275,10 @@ def api_status() -> dict[str, Any]:
             for c in EFFECT_COLORS
         ],
         "sfx_presets": SFX_PRESETS,
+        "lyrics_styles": LYRICS_STYLES,
+        "lyrics_positions": LYRICS_POSITIONS,
+        "lyrics_colors": LYRICS_COLORS,
+        "whisper_available": is_whisper_available(),
         "clips": ordered_clips,
         "music": music_info,
         "outputs": _list_output_files(),
@@ -559,6 +593,27 @@ def api_music_stream() -> FileResponse:
     return FileResponse(str(music["path"]))
 
 
+@app.post("/api/music/transcribe-lyrics")
+def api_transcribe_lyrics(req: TranscribeLyricsRequest) -> dict[str, Any]:
+    with state_lock:
+        music = dict(current_music) if current_music else None
+    if not music or not music["path"].exists():
+        raise HTTPException(status_code=400, detail="Najpierw dodaj podkład muzyczny (MP3/WAV).")
+    try:
+        res = transcribe_music_lyrics(
+            music_path=Path(music["path"]),
+            music_start=max(0.0, float(req.music_start)),
+            duration=max(1.0, min(600.0, float(req.duration))),
+            loop_music=bool(req.loop_music),
+            language=(req.language or None),
+            model_size=req.model_size or "small",
+            prompt=req.prompt,
+        )
+        return res
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Błąd rozpoznawania tekstu piosenki: {exc}") from exc
+
+
 # ─── Endpointy Renderowania & Wyników ─────────────────────────────────────────
 
 
@@ -622,6 +677,22 @@ def api_start_render(req: RenderRequest) -> dict[str, Any]:
         loop_music=req.loop_music,
         music_fade_in=max(0.0, min(10.0, req.music_fade_in)),
         music_fade_out=max(0.0, min(10.0, req.music_fade_out)),
+        lyrics=LyricsConfig(
+            enabled=bool(req.lyrics_enabled),
+            mode="manual" if req.lyrics_mode == "manual" else "auto",
+            style=req.lyrics_style,
+            position=req.lyrics_position,
+            accent_color=req.lyrics_accent_color,
+            scale=max(0.6, min(1.6, float(req.lyrics_scale))),
+            offset=max(-3.0, min(3.0, float(req.lyrics_offset))),
+            language=(req.lyrics_language.strip() if req.lyrics_language else None),
+            model_size=req.lyrics_model_size or "small",
+            prompt=(req.lyrics_prompt.strip() if req.lyrics_prompt else None),
+            raw_text=req.lyrics_text,
+            cues=list(req.lyrics_cues or []),
+        )
+        if req.lyrics_enabled
+        else None,
     )
 
     job_id = uuid.uuid4().hex[:12]

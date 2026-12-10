@@ -22,6 +22,16 @@ from effects_engine import (
     render_clip_with_effects,
 )
 from ffmpeg_utils import SUBPROCESS_FLAGS, find_ffmpeg_binaries, probe_video
+from lyrics_engine import (
+    LYRICS_COLORS,
+    LYRICS_POSITIONS,
+    LYRICS_STYLES,
+    LyricsConfig,
+    build_ass_filter_expr,
+    build_lyrics_video_lines,
+    is_whisper_available,
+    resolve_lyrics_ass_for_montage,
+)
 
 # Lista przejść obsługiwanych przez filtr xfade (z polskimi etykietami dla UI)
 TRANSITIONS: list[dict[str, str]] = [
@@ -141,6 +151,8 @@ class MontageConfig:
     music_fade_in: float = 1.5
     music_fade_out: float = 2.5
     random_seed: int | None = None
+    # Kinetyczne napisy piosenki (Kinetic Lyrics)
+    lyrics: LyricsConfig | None = None
 
 
 @dataclass
@@ -271,6 +283,8 @@ def _build_pass_filtergraph(
     video_fade_out: float,
     apply_final_audio_fx: bool,
     sfx_input_idx: int | None = None,
+    lyrics_ass_path: Path | None = None,
+    lyrics_style: str = "kinetic_bold",
 ) -> tuple[str, str, str | None, float]:
     """
     Tworzy pełny filter_complex dla pojedynczego przebiegu FFmpeg.
@@ -324,7 +338,22 @@ def _build_pass_filtergraph(
 
     total_dur = round(max(0.1, cur_dur), 3)
 
-    # 3. Globalne fade-in / fade-out wideo na początku i końcu całej kompilacji
+    # 3. Kinetyczne napisy ASS (w tym tryb Light Drift: przyciemniony kadr + Screen glow) + fade-in/out wideo
+    if lyrics_ass_path is not None and lyrics_ass_path.is_file():
+        lines.extend(
+            build_lyrics_video_lines(
+                in_label=cur_v,
+                out_label="vlyr",
+                ass_path=lyrics_ass_path,
+                style=lyrics_style,
+                width=width,
+                height=height,
+                fps=fps,
+                total_dur=total_dur,
+            )
+        )
+        cur_v = "vlyr"
+
     v_fx: list[str] = []
     if video_fade_in > 0.05 and video_fade_in < total_dur * 0.45:
         v_fx.append(f"fade=t=in:st=0:d={video_fade_in:.3f}")
@@ -590,7 +619,34 @@ def render_montage(
                 )
 
         has_sfx = sfx_wav_path is not None and sfx_wav_path.is_file()
-        main_base_pct = max(1.0, fx_pct_budget)
+
+        # ── Etap 0.5: Opcjonalne kinetyczne napisy piosenki (Kinetic Lyrics ASS) ──
+        lyrics_ass_path: Path | None = None
+        lyrics_words_count = 0
+        if config.lyrics is not None and config.lyrics.enabled:
+            if cancel_event.is_set():
+                raise RenderCancelled("Renderowanie zostało anulowane przez użytkownika.")
+            progress_cb(
+                RenderProgress(
+                    percent=round(max(2.0, fx_pct_budget), 1),
+                    stage="Generowanie kinetycznych napisów piosenki...",
+                    current_time=0.0,
+                    total_time=estimated_total,
+                    log_tail=list(log_tail),
+                )
+            )
+            lyrics_ass_path, lyrics_words_count = resolve_lyrics_ass_for_montage(
+                lyrics_cfg=config.lyrics,
+                music_path=config.music_path if has_music else None,
+                music_start=config.music_start,
+                total_duration=estimated_total,
+                loop_music=config.loop_music,
+                width=width,
+                height=height,
+                out_ass_path=temp_dir / "lyrics.ass",
+            )
+
+        main_base_pct = max(5.0 if lyrics_ass_path else 1.0, fx_pct_budget)
         main_span_pct = 99.0 - main_base_pct
 
         # Przypadek 1: Mała/średnia paczka — jeden przebieg bezpośrednio do MP4
@@ -630,6 +686,8 @@ def render_montage(
                 video_fade_out=config.video_fade_out,
                 apply_final_audio_fx=True,
                 sfx_input_idx=sfx_idx,
+                lyrics_ass_path=lyrics_ass_path,
+                lyrics_style=(config.lyrics.style if config.lyrics else "kinetic_bold"),
             )
 
             cmd = [ffmpeg_path, "-y", "-hide_banner", "-loglevel", "warning", "-progress", "pipe:1"]
@@ -800,6 +858,8 @@ def render_montage(
                 video_fade_out=config.video_fade_out,
                 apply_final_audio_fx=True,
                 sfx_input_idx=sfx_idx,
+                lyrics_ass_path=lyrics_ass_path,
+                lyrics_style=(config.lyrics.style if config.lyrics else "kinetic_bold"),
             )
 
             cmd = [ffmpeg_path, "-y", "-hide_banner", "-loglevel", "warning", "-progress", "pipe:1"]
@@ -863,6 +923,7 @@ def render_montage(
             "has_audio": out_info["has_audio"],
             "clips_count": len(config.clips),
             "effects_count": total_effects_count,
+            "lyrics_words_count": lyrics_words_count,
         }
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)

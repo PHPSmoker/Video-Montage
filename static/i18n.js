@@ -177,6 +177,30 @@
       lbl_music_fade_in: "Fade-in muzyki",
       lbl_music_fade_out: "Fade-out muzyki",
 
+      lyrics_heading: "🎤 Tekst piosenki (Kinetic Lyrics)",
+      lyrics_tag: "Auto-sync AI",
+      lyrics_enable_label: "Wyświetlaj kinetyczny tekst piosenki na wideo",
+      lyrics_lbl_style: "Styl napisów",
+      lyrics_lbl_position: "Pozycja na ekranie",
+      lyrics_pos_upper: "Góra-środek",
+      lyrics_pos_center: "Środek",
+      lyrics_pos_lower: "Dół-środek",
+      lyrics_lbl_color: "Kolor akcentu / poświaty",
+      lyrics_lbl_scale: "Rozmiar tekstu",
+      lyrics_lbl_offset: "Przesunięcie (sync)",
+      lyrics_lbl_lang: "Język piosenki",
+      lyrics_lang_auto: "Auto (wykryj)",
+      lyrics_btn_detect: "✨ Wykryj słowa z muzyki",
+      lyrics_btn_detecting: "⏳ Rozpoznaję wokal...",
+      lyrics_lbl_text: "Słowa / timestampy (opcjonalnie edytuj przed renderem)",
+      lyrics_btn_clear: "Wyczyść",
+      lyrics_text_placeholder:
+        "Zostaw puste dla pełnego Auto-AI z muzyki, kliknij „Wykryj słowa”, albo wklej LRC / format:\n0.50-1.15 | ONE DAY\n1.20-1.90 | YOU'LL LEAVE",
+      toast_lyrics_need_music: "Dodaj najpierw podkład muzyczny (MP3/WAV), aby wykryć tekst.",
+      toast_lyrics_detected: "Wykryto {n} słów ({lang})! Możesz je poprawić przed renderem.",
+      toast_lyrics_empty: "Nie wykryto wokalu w wybranym fragmencie utworu (spróbuj innego startu muzyki).",
+      toast_lyrics_err: "Błąd wykrywania tekstu: {err}",
+
       transitions_heading: "✨ Przejścia wideo (xfade)",
       lbl_default_transition: "Domyślny styl przejścia",
       lbl_transition_duration: "Czas trwania przejścia",
@@ -364,6 +388,30 @@
       lbl_music_fade_in: "Music fade-in",
       lbl_music_fade_out: "Music fade-out",
 
+      lyrics_heading: "🎤 Song Lyrics (Kinetic Text)",
+      lyrics_tag: "AI Auto-sync",
+      lyrics_enable_label: "Display kinetic song lyrics on video",
+      lyrics_lbl_style: "Lyrics style",
+      lyrics_lbl_position: "Screen position",
+      lyrics_pos_upper: "Upper-center",
+      lyrics_pos_center: "Center",
+      lyrics_pos_lower: "Lower-center",
+      lyrics_lbl_color: "Accent / glow color",
+      lyrics_lbl_scale: "Text size",
+      lyrics_lbl_offset: "Timing offset (sync)",
+      lyrics_lbl_lang: "Song language",
+      lyrics_lang_auto: "Auto-detect",
+      lyrics_btn_detect: "✨ Detect lyrics from music",
+      lyrics_btn_detecting: "⏳ Transcribing vocals...",
+      lyrics_lbl_text: "Lyrics / timestamps (optional edit before render)",
+      lyrics_btn_clear: "Clear",
+      lyrics_text_placeholder:
+        "Leave empty for automatic AI sync from music, click 'Detect lyrics', or paste LRC / format:\n0.50-1.15 | ONE DAY\n1.20-1.90 | YOU'LL LEAVE",
+      toast_lyrics_need_music: "Upload a background music track first to detect lyrics.",
+      toast_lyrics_detected: "Detected {n} words ({lang})! You can tweak them before rendering.",
+      toast_lyrics_empty: "No vocals detected in this music segment (try a different track start).",
+      toast_lyrics_err: "Lyrics detection error: {err}",
+
       transitions_heading: "✨ Video transitions (xfade)",
       lbl_default_transition: "Default transition style",
       lbl_transition_duration: "Transition duration",
@@ -521,6 +569,7 @@
     if (stageText.startsWith("Gotowe") || stageText.startsWith("Kompilacja gotowa")) return "Compilation ready!";
     if (stageText.startsWith("Błąd renderowania")) return "Render failed";
     if (stageText.includes("anulowane")) return "Rendering cancelled by user.";
+    if (stageText.startsWith("Generowanie kinetycznych napisów")) return "Generating kinetic song lyrics...";
     m = stageText.match(/^Nakładanie efektów FX na klip (\d+)\/(\d+)\.\.\.$/);
     if (m) return `Applying Impact FX to clip ${m[1]}/${m[2]}...`;
     m = stageText.match(/^Renderowanie kompilacji \((\d+) klipów\)\.\.\.$/);

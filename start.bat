@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 
 set "VENV_PY=%~dp0.venv\Scripts\python.exe"
-set "DEPS_MARK=%~dp0.venv\.deps_installed"
+set "DEPS_MARK=%~dp0.venv\.deps_installed_v2"
 
 if exist "%VENV_PY%" if exist "%DEPS_MARK%" goto :launch
 

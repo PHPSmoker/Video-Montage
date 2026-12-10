@@ -230,6 +230,89 @@
         </div>
       </div>
 
+      <!-- 1.5. Kinetyczne napisy piosenki (Kinetic Lyrics) -->
+      <div class="card settings-card lyrics-card">
+        <div class="card-title-row">
+          <h2 data-i18n="lyrics_heading">🎤 Tekst piosenki (Kinetic Lyrics)</h2>
+          <span class="tag-pill" data-i18n="lyrics_tag">Auto-sync AI</span>
+        </div>
+
+        <label class="checkbox-card lyrics-toggle-card">
+          <input id="lyricsEnabledCheck" type="checkbox" />
+          <span data-i18n="lyrics_enable_label">Wyświetlaj kinetyczny tekst piosenki na wideo</span>
+        </label>
+
+        <div id="lyricsOptionsWrap" class="lyrics-options hidden">
+          <div class="control-group">
+            <label for="lyricsStyleSelect" data-i18n="lyrics_lbl_style">Styl napisów</label>
+            <select id="lyricsStyleSelect" class="select"></select>
+            <small id="lyricsStyleDesc" class="fx-type-desc"></small>
+          </div>
+
+          <div class="control-group">
+            <label data-i18n="lyrics_lbl_position">Pozycja na ekranie</label>
+            <div class="segmented" id="lyricsPosGroup">
+              <button type="button" class="seg-btn active" data-pos="upper" data-i18n="lyrics_pos_upper">Góra-środek</button>
+              <button type="button" class="seg-btn" data-pos="center" data-i18n="lyrics_pos_center">Środek</button>
+              <button type="button" class="seg-btn" data-pos="lower" data-i18n="lyrics_pos_lower">Dół-środek</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label data-i18n="lyrics_lbl_color">Kolor akcentu / poświaty</label>
+            <div id="lyricsColorSwatches" class="fx-color-swatches"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="lyricsScaleSlider" data-i18n="lyrics_lbl_scale">Rozmiar tekstu</label>
+                <span id="lyricsScaleVal" class="value-badge">1.0x</span>
+              </div>
+              <input id="lyricsScaleSlider" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="lyricsOffsetSlider" data-i18n="lyrics_lbl_offset">Przesunięcie (sync)</label>
+                <span id="lyricsOffsetVal" class="value-badge">0.0s</span>
+              </div>
+              <input id="lyricsOffsetSlider" type="range" min="-1.5" max="1.5" step="0.05" value="0.0" />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="control-group">
+              <label for="lyricsLangSelect" data-i18n="lyrics_lbl_lang">Język piosenki</label>
+              <select id="lyricsLangSelect" class="select">
+                <option value="" data-i18n="lyrics_lang_auto">Auto (wykryj)</option>
+                <option value="en">English (EN)</option>
+                <option value="pl">Polski (PL)</option>
+              </select>
+            </div>
+            <div class="control-group lyrics-detect-btn-wrap">
+              <label>&nbsp;</label>
+              <button type="button" id="btnDetectLyrics" class="btn btn-secondary" data-i18n="lyrics_btn_detect">
+                ✨ Wykryj słowa z muzyki
+              </button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="lyricsTextInput" data-i18n="lyrics_lbl_text">Słowa / timestampy (opcjonalnie edytuj przed renderem)</label>
+              <button type="button" id="btnClearLyricsText" class="mini-chip" data-i18n="lyrics_btn_clear">Wyczyść</button>
+            </div>
+            <textarea
+              id="lyricsTextInput"
+              class="input lyrics-textarea"
+              rows="5"
+              data-i18n-placeholder="lyrics_text_placeholder"
+              placeholder="Zostaw puste dla pełnego Auto-AI z muzyki, kliknij „Wykryj słowa”, albo wklej LRC / format:&#10;0.50-1.15 | ONE DAY&#10;1.20-1.90 | YOU'LL LEAVE"
+            ></textarea>
+          </div>
+        </div>
+      </div>
+
       <!-- 2. Przejścia wideo -->
       <div class="card settings-card">
         <h2 data-i18n="transitions_heading">✨ Przejścia wideo (xfade)</h2>

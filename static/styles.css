@@ -1510,3 +1510,36 @@ input[type="range"] {
     justify-content: flex-end;
   }
 }
+
+/* ── Kinetic Lyrics Panel ───────────────────────────── */
+
+.lyrics-toggle-card {
+  margin-bottom: 10px;
+}
+
+.lyrics-options {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lyrics-detect-btn-wrap {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.lyrics-detect-btn-wrap .btn {
+  width: 100%;
+}
+
+.lyrics-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 92px;
+}
