@@ -9,24 +9,31 @@ Funkcje:
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from ffmpeg_utils import BASE_DIR, SUBPROCESS_FLAGS, find_ffmpeg_binaries
+from ffmpeg_utils import BASE_DIR, SUBPROCESS_FLAGS, find_ffmpeg_binaries, probe_audio
 
 LYRICS_CACHE_DIR = BASE_DIR / "workspace" / "lyrics_cache"
 LYRICS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+LYRICS_CACHE_VERSION = "v4"
 
 _WHISPER_LOCK = threading.Lock()
 _WHISPER_MODELS: dict[tuple[str, str, str], Any] = {}
+_CUDA_READY: bool | None = None
+_CUDA_DLL_DIRS_ADDED: bool = False
+_VALID_WHISPER_SIZES = ("tiny", "base", "small", "medium", "large-v3", "large-v3-turbo")
 
 LYRICS_STYLES: list[dict[str, Any]] = [
     {
@@ -100,12 +107,14 @@ _VALID_STYLE_IDS = {s["id"] for s in LYRICS_STYLES}
 _VALID_POS_MAP = {p["id"]: float(p["y_frac"]) for p in LYRICS_POSITIONS}
 _COLOR_HEX_MAP = {c["id"]: c["hex"] for c in LYRICS_COLORS}
 
-# Typowe halucynacje Whispera podczas partii czysto instrumentalnych
+# Typowe halucynacje Whispera dla CAŁYCH segmentów podczas partii czysto instrumentalnych
+# (NIGDY nie stosować per-słowo w środku zdania, bo usuwało np. słowo "you"!)
 _HALLUCINATION_RE = re.compile(
-    r"^(thank you|thanks for watching|subscribe|like and subscribe|music|instrumental|"
-    r"applause|laughter|silence|you|bye|subtitles by|captions by|amara\.org|www\..*|\.+|\s*)$",
+    r"^(thank you|thanks for watching|thank you for watching|subscribe|like and subscribe|"
+    r"music|instrumental|applause|laughter|silence|subtitles by|captions by|amara\.org|www\..*|\.+|\s*)$",
     re.IGNORECASE,
 )
+_WEAK_SINGLE_HALLUCINATION_RE = re.compile(r"^(you|bye|thanks|thank you)\.?$", re.IGNORECASE)
 
 # Krótkie słowa łączące, które warto skleić z kolejnym wyrazem w trybie kinetic (np. "ONE DAY", "FOR YOU")
 _SHORT_CONNECTORS = {
@@ -140,7 +149,7 @@ class LyricsConfig:
     scale: float = 1.0  # 0.6 - 1.6
     offset: float = 0.0  # przesunięcie w sekundach (-2.0 .. +2.0)
     language: str | None = None  # np. "en", "pl", None = auto
-    model_size: str = "small"  # "base" | "small" | "medium"
+    model_size: str = "auto"  # "auto" (large-v3-turbo na CUDA, small na CPU) | "base" | "small" | "medium" | "large-v3-turbo"
     prompt: str | None = None  # opcjonalna podpowiedź tekstu piosenki dla Whispera
     raw_text: str | None = None  # opcjonalny ręczny tekst (LRC / SRT / start-end | tekst)
     cues: list[dict[str, Any]] = field(default_factory=list)
@@ -155,24 +164,8 @@ def is_whisper_available() -> bool:
 
 
 def ensure_whisper_installed() -> bool:
-    """Jeśli brakuje faster-whisper, automatycznie doinstalowuje go do bieżącego środowiska Python."""
-    if is_whisper_available():
-        return True
-    import sys
-
-    proc = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--quiet", "faster-whisper>=1.1.0"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300,
-        creationflags=SUBPROCESS_FLAGS,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"Automatyczna instalacja faster-whisper nie powiodła się:\n{proc.stderr.strip()}"
-        )
+    """Sprawdza dostępność faster-whisper bez uruchamiania cichego `pip install` w runtime HTTP.
+    Instalacją zależności zajmuje się `start.bat` przy starcie aplikacji."""
     return is_whisper_available()
 
 
@@ -234,8 +227,8 @@ def build_lyrics_video_lines(
 ) -> list[str]:
     """
     Buduje linie filter_complex nakładające napisy na strumień wideo [in_label] -> [out_label].
-    - 'text_cutout': prawdziwa maska (maskedmerge w RGB gbrp) — ciemny kadr poza literami,
-      naturalny pełny kolor klipu w środku wielkich liter przesuwających się przez środek!
+    - 'text_cutout': prawdziwa maska (maskedmerge natywnie w yuv420p, bez kosztownej konwersji całego filmu do RGB) —
+      ciemny kadr poza literami, naturalny pełny kolor klipu w środku wielkich liter przesuwających się przez środek!
     - 'light_drift': przyciemniony kadr + świetlisty tekst mieszany trybem Screen w RGB (gbrp).
     """
     ass_expr = build_ass_filter_path_expr(ass_path)
@@ -244,14 +237,24 @@ def build_lyrics_video_lines(
         src_nat = f"{out_label}_s1"
         dark_lbl = f"{out_label}_dark"
         nat_lbl = f"{out_label}_nat"
+        mask_y0 = f"{out_label}_my"
+        mask_c0 = f"{out_label}_mc0"
+        mask_u = f"{out_label}_mu"
+        mask_v = f"{out_label}_mv"
         mask_lbl = f"{out_label}_mask"
         return [
-            f"[{in_label}]split=2[{src_dark}][{src_nat}]",
-            f"[{src_dark}]eq=brightness=-0.22:contrast=0.98:saturation=0.58:gamma=0.78,format=gbrp[{dark_lbl}]",
-            f"[{src_nat}]eq=brightness=0.04:contrast=1.08:saturation=1.18:gamma=1.08,format=gbrp[{nat_lbl}]",
+            f"[{in_label}]format=yuv420p,split=2[{src_dark}][{src_nat}]",
+            f"[{src_dark}]eq=brightness=-0.22:contrast=0.98:saturation=0.58:gamma=0.78[{dark_lbl}]",
+            f"[{src_nat}]eq=brightness=0.04:contrast=1.08:saturation=1.18:gamma=1.08[{nat_lbl}]",
             (
                 f"color=c=black:s={width}x{height}:r={fps}:d={total_dur + 0.5:.3f},"
-                f"format=gbrp,{ass_expr},format=gbrp,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[{mask_lbl}]"
+                f"format=yuv420p,{ass_expr},setsar=1,settb=AVTB,setpts=PTS-STARTPTS,"
+                f"lutyuv=y='clip((val-16)*255/219,0,255)',split=2[{mask_y0}][{mask_c0}]"
+            ),
+            f"[{mask_c0}]scale=iw/2:ih/2:flags=fast_bilinear,split=2[{mask_u}][{mask_v}]",
+            (
+                f"[{mask_y0}][{mask_u}][{mask_v}]"
+                f"mergeplanes=map0s=0:map0p=0:map1s=1:map1p=0:map2s=2:map2p=0:format=yuv420p[{mask_lbl}]"
             ),
             f"[{dark_lbl}][{nat_lbl}][{mask_lbl}]maskedmerge,trim=0:{total_dur:.3f},setpts=PTS-STARTPTS,format=yuv420p[{out_label}]",
         ]
@@ -287,17 +290,16 @@ def _extract_vocal_wav(
     duration: float,
     loop_music: bool = True,
 ) -> Path:
-    """Wycina dokładny fragment piosenki (16kHz mono WAV) z lekkim EQ podbijającym pasmo wokalu."""
+    """Wycina dokładny fragment piosenki (16kHz mono WAV) z precyzyjnym seekiem po `-i` bez zniekształcania dykcji."""
     ffmpeg_path, _ = find_ffmpeg_binaries()
     cmd = [ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error"]
     if loop_music:
         cmd.extend(["-stream_loop", "-1"])
     cmd.extend([
+        "-i", str(music_path),
         "-ss", f"{max(0.0, music_start):.3f}",
         "-t", f"{max(0.5, duration):.3f}",
-        "-i", str(music_path),
         "-vn",
-        "-af", "aformat=channel_layouts=mono,highpass=f=180,lowpass=f=4500,dynaudnorm=f=150:g=11",
         "-ar", "16000",
         "-ac", "1",
         "-c:a", "pcm_s16le",
@@ -317,26 +319,99 @@ def _extract_vocal_wav(
     return out_wav
 
 
+def _register_venv_cuda_dll_dirs() -> None:
+    """Rejestruje katalogi DLL zainstalowanych pakietów nvidia-cublas-cu12 / nvidia-cudnn-cu12 w .venv na Windows."""
+    global _CUDA_DLL_DIRS_ADDED
+    if _CUDA_DLL_DIRS_ADDED or os.name != "nt":
+        return
+    _CUDA_DLL_DIRS_ADDED = True
+    nvidia_root = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
+    if not nvidia_root.is_dir():
+        return
+    for sub in ("cublas/bin", "cudnn/bin", "cuda_runtime/bin"):
+        d = nvidia_root / sub
+        if d.is_dir():
+            try:
+                os.add_dll_directory(str(d))
+            except Exception:
+                pass
+            ds = str(d)
+            if ds not in os.environ.get("PATH", ""):
+                os.environ["PATH"] = ds + os.pathsep + os.environ.get("PATH", "")
+
+
+def _is_cuda_whisper_ready() -> bool:
+    """Jednorazowy pre-check CUDA + cublas64_12.dll (w tym z .venv) na Windows, żeby uniknąć podwójnego ładowania modelu."""
+    global _CUDA_READY
+    if _CUDA_READY is not None:
+        return _CUDA_READY
+    _register_venv_cuda_dll_dirs()
+    try:
+        import ctranslate2
+
+        if ctranslate2.get_cuda_device_count() <= 0:
+            _CUDA_READY = False
+            return False
+    except Exception:
+        _CUDA_READY = False
+        return False
+
+    if os.name == "nt":
+        try:
+            ctypes.WinDLL("cublas64_12.dll")
+        except OSError:
+            _CUDA_READY = False
+            return False
+
+    _CUDA_READY = True
+    return True
+
+
+def _resolve_whisper_model_size(requested: str | None) -> str:
+    """Dla 'auto' wybiera large-v3-turbo na GPU CUDA (błyskawiczny ~1.5s/30s, najlepszy na muzykę) lub small na CPU."""
+    req = (requested or "auto").strip().lower()
+    if req in _VALID_WHISPER_SIZES:
+        return req
+    return "large-v3-turbo" if _is_cuda_whisper_ready() else "small"
+
+
+def _whisper_cpu_threads() -> int:
+    return min(8, os.cpu_count() or 4)
+
+
 def _get_whisper_model(model_size: str) -> tuple[Any, str]:
-    """Ładuje (i buforuje w pamięci) model faster-whisper; próbuje CUDA, z bezpiecznym fallbackiem na CPU."""
+    """Ładuje (i buforuje w pamięci) model faster-whisper; wykonuje jednorazowy pre-check CUDA, inaczej od razu CPU int8."""
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from faster_whisper import WhisperModel
 
-    size = model_size if model_size in ("tiny", "base", "small", "medium", "large-v3") else "small"
+    size = _resolve_whisper_model_size(model_size)
     with _WHISPER_LOCK:
-        for dev, compute in (("cuda", "float16"), ("cpu", "int8")):
-            key = (size, dev, compute)
-            if key in _WHISPER_MODELS:
-                return _WHISPER_MODELS[key], dev
+        use_cuda = _is_cuda_whisper_ready()
+        if use_cuda:
+            cuda_key = (size, "cuda", "float16")
+            if cuda_key in _WHISPER_MODELS:
+                return _WHISPER_MODELS[cuda_key], "cuda"
+            try:
+                model = WhisperModel(size, device="cuda", compute_type="float16")
+                _WHISPER_MODELS[cuda_key] = model
+                return model, "cuda"
+            except Exception:
+                global _CUDA_READY
+                _CUDA_READY = False
+                if (model_size or "auto").strip().lower() == "auto":
+                    size = "small"
 
-        # Spróbuj CUDA, jeśli dostępna (i biblioteki cuBLAS/cuDNN działają)
-        try:
-            model = WhisperModel(size, device="cuda", compute_type="float16")
-            _WHISPER_MODELS[(size, "cuda", "float16")] = model
-            return model, "cuda"
-        except Exception:
-            model = WhisperModel(size, device="cpu", compute_type="int8")
-            _WHISPER_MODELS[(size, "cpu", "int8")] = model
-            return model, "cpu"
+        cpu_key = (size, "cpu", "int8")
+        if cpu_key in _WHISPER_MODELS:
+            return _WHISPER_MODELS[cpu_key], "cpu"
+        model = WhisperModel(
+            size,
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=_whisper_cpu_threads(),
+        )
+        _WHISPER_MODELS[cpu_key] = model
+        return model, "cpu"
 
 
 def _load_wav_float32_mono(wav_path: Path) -> Any:
@@ -354,14 +429,21 @@ def _run_whisper_transcribe(
     wav_path: Path,
     language: str | None,
     prompt: str | None,
+    progress_cb: Callable[[str, int, str], None] | None = None,
+    pct_start: int = 55,
+    pct_end: int = 95,
 ) -> tuple[list[LyricWord], str]:
-    """Wykonuje transkrypcję z word_timestamps=True; jeśli CUDA rzuci błąd w trakcie (brak cublas/cudnn), przełącza na CPU."""
+    """Wykonuje transkrypcję z word_timestamps=True, vad_filter=False (bez wycinania śpiewu), beam_size=5 i płynnym progresem."""
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from faster_whisper import WhisperModel
 
     audio_arr = _load_wav_float32_mono(wav_path)
+    audio_dur = max(1.0, len(audio_arr) / 16000.0)
 
-    def _exec(model_obj: Any) -> tuple[list[LyricWord], str]:
+    def _exec(model_obj: Any, device_name: str) -> tuple[list[LyricWord], str]:
+        last_pct = pct_start
+        if progress_cb:
+            progress_cb("transcribe", pct_start, f"Rozpoznawanie słów Whisper ({model_size}, {device_name.upper()})...")
         segments, info = model_obj.transcribe(
             audio_arr,
             language=(language or None),
@@ -369,24 +451,47 @@ def _run_whisper_transcribe(
             vad_filter=False,
             beam_size=5,
             condition_on_previous_text=False,
+            no_speech_threshold=0.95,
+            log_prob_threshold=-1.5,
             initial_prompt=(prompt.strip() if prompt and prompt.strip() else None),
         )
         words: list[LyricWord] = []
+        span_pct = max(1, pct_end - pct_start)
         for seg in segments:
+            seg_end = float(getattr(seg, "end", 0.0) or 0.0)
+            pct = pct_start + int(min(1.0, seg_end / audio_dur) * span_pct)
+            if progress_cb and pct > last_pct:
+                last_pct = pct
+                progress_cb(
+                    "transcribe",
+                    min(pct_end, pct),
+                    f"Rozpoznawanie słów ({min(seg_end, audio_dur):.1f}s / {audio_dur:.1f}s)...",
+                )
             seg_text = (seg.text or "").strip()
             if not seg_text or _HALLUCINATION_RE.match(seg_text):
                 continue
-            # Odfiltruj bardzo mało prawdopodobne halucynacje w czystych partiach instrumentalnych
-            if getattr(seg, "no_speech_prob", 0.0) > 0.85 and getattr(seg, "avg_logprob", 0.0) < -1.1:
+            no_sp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+            avg_lp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
+            if _WEAK_SINGLE_HALLUCINATION_RE.match(seg_text) and no_sp > 0.65:
+                continue
+            # Odfiltruj wyłącznie bardzo pewne halucynacje w czystych partiach instrumentalnych
+            if no_sp > 0.96 and avg_lp < -1.35:
                 continue
             if seg.words:
                 for w in seg.words:
-                    tok = _clean_word_token(w.word or "")
-                    if not tok or _HALLUCINATION_RE.match(tok):
+                    raw_tok = str(w.word or "")
+                    tok = _clean_word_token(raw_tok)
+                    if not tok:
                         continue
                     st = max(0.0, float(w.start))
                     en = max(st + 0.12, float(w.end))
-                    words.append(LyricWord(start=st, end=en, text=tok))
+                    # Sklejaj subwordy z apostrofem/łącznikiem (np. "o" + "'clock" -> "o'clock", "I" + "'m" -> "I'm")
+                    is_cont = (bool(raw_tok) and not raw_tok[0].isspace()) or tok.startswith(("'", "’"))
+                    if is_cont and words and (st - words[-1].end) <= 0.35:
+                        words[-1].text = f"{words[-1].text}{tok}"
+                        words[-1].end = max(words[-1].end, en)
+                    else:
+                        words.append(LyricWord(start=st, end=en, text=tok))
             else:
                 toks = [_clean_word_token(x) for x in seg_text.split()]
                 toks = [t for t in toks if t]
@@ -400,21 +505,113 @@ def _run_whisper_transcribe(
         detected_lang = getattr(info, "language", "") or (language or "en")
         return words, detected_lang
 
-    model, dev = _get_whisper_model(model_size)
+    resolved_size = _resolve_whisper_model_size(model_size)
+    if progress_cb:
+        progress_cb("model", min(45, pct_start), f"Ładowanie modelu Whisper ({resolved_size})...")
+    model, dev = _get_whisper_model(resolved_size)
     try:
-        return _exec(model)
+        return _exec(model, dev)
     except Exception:
         if dev == "cuda":
-            # Fallback na CPU gdy na Windows brakuje bibliotek cublas64_12 / cudnn
-            size = model_size if model_size in ("tiny", "base", "small", "medium", "large-v3") else "small"
+            global _CUDA_READY
+            _CUDA_READY = False
+            size = "small" if (model_size or "auto").strip().lower() == "auto" else resolved_size
             with _WHISPER_LOCK:
-                _WHISPER_MODELS.pop((size, "cuda", "float16"), None)
+                _WHISPER_MODELS.pop((resolved_size, "cuda", "float16"), None)
                 cpu_key = (size, "cpu", "int8")
                 if cpu_key not in _WHISPER_MODELS:
-                    _WHISPER_MODELS[cpu_key] = WhisperModel(size, device="cpu", compute_type="int8")
+                    _WHISPER_MODELS[cpu_key] = WhisperModel(
+                        size,
+                        device="cpu",
+                        compute_type="int8",
+                        cpu_threads=_whisper_cpu_threads(),
+                    )
                 cpu_model = _WHISPER_MODELS[cpu_key]
-            return _exec(cpu_model)
+            return _exec(cpu_model, "cpu")
         raise
+
+
+def _audio_content_hash(path: Path) -> str:
+    """Błyskawiczny content-hash pliku audio: sha1(size + pierwsze 64KB + ostatnie 64KB)."""
+    chunk_size = 65536
+    size = path.stat().st_size
+    h = hashlib.sha1()
+    h.update(str(size).encode("ascii"))
+    with path.open("rb") as f:
+        if size <= chunk_size * 2:
+            h.update(f.read())
+        else:
+            h.update(f.read(chunk_size))
+            f.seek(max(0, size - chunk_size))
+            h.update(f.read(chunk_size))
+    return h.hexdigest()[:16]
+
+
+def _slice_track_words_for_window(
+    track_words: list[LyricWord],
+    music_start: float,
+    duration: float,
+    track_duration: float,
+    loop_music: bool,
+) -> list[LyricWord]:
+    """Przycina i przesuwa słowa zapisane w osi czasu utworu do okna montażu [music_start, music_start + duration]."""
+    out: list[LyricWord] = []
+    safe_start = max(0.0, float(music_start))
+    safe_dur = max(0.1, float(duration))
+    t_dur = float(track_duration) if track_duration and track_duration > 0.2 else 0.0
+
+    if loop_music and t_dur > 0.2:
+        # Iteruj po kolejnych pętlach utworu pokrywających [safe_start, safe_start + safe_dur]
+        first_cycle = int(math.floor(safe_start / t_dur))
+        last_cycle = int(math.floor((safe_start + safe_dur) / t_dur))
+        for cycle in range(first_cycle, last_cycle + 1):
+            cycle_offset = cycle * t_dur - safe_start
+            for w in track_words:
+                st = w.start + cycle_offset
+                en = w.end + cycle_offset
+                if en <= 0.02 or st >= safe_dur - 0.05:
+                    continue
+                st_c = max(0.0, st)
+                en_c = min(safe_dur, max(st_c + 0.12, en))
+                out.append(LyricWord(start=st_c, end=en_c, text=w.text))
+    else:
+        for w in track_words:
+            st = w.start - safe_start
+            en = w.end - safe_start
+            if en <= 0.02 or st >= safe_dur - 0.05:
+                continue
+            st_c = max(0.0, st)
+            en_c = min(safe_dur, max(st_c + 0.12, en))
+            out.append(LyricWord(start=st_c, end=en_c, text=w.text))
+
+    out.sort(key=lambda item: item.start)
+    return out
+
+
+def _find_cached_track_lyrics(
+    base_prefix: str,
+    req_start: float,
+    req_end: float,
+) -> tuple[list[LyricWord], str, float] | None:
+    """Szuka w cache wpisu (pełny utwór lub buforowane okno) pokrywającego żądany zakres utworu [req_start, req_end]."""
+    full_file = LYRICS_CACHE_DIR / f"{base_prefix}_full.json"
+    candidates: list[Path] = []
+    if full_file.is_file():
+        candidates.append(full_file)
+    candidates.extend(sorted(LYRICS_CACHE_DIR.glob(f"{base_prefix}_win_*.json")))
+
+    for fp in candidates:
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+            c_start = float(data.get("window_start", 0.0))
+            c_end = float(data.get("window_end", 0.0))
+            c_track_dur = float(data.get("track_duration", c_end))
+            if c_start <= req_start + 0.05 and c_end >= req_end - 0.05:
+                words = [LyricWord(**w) for w in data.get("words") or []]
+                return words, str(data.get("language", "")), c_track_dur
+        except Exception:
+            continue
+    return None
 
 
 def transcribe_music_lyrics(
@@ -423,88 +620,197 @@ def transcribe_music_lyrics(
     duration: float = 30.0,
     loop_music: bool = True,
     language: str | None = None,
-    model_size: str = "small",
+    model_size: str = "auto",
     prompt: str | None = None,
     use_cache: bool = True,
+    progress_cb: Callable[[str, int, str], None] | None = None,
 ) -> dict[str, Any]:
     """
     Rozpoznaje tekst piosenki z dokładnymi timestampami słów dla zadanego okna czasowego [music_start, music_start+duration].
+    Cache'uje po content-hashu pliku audio w osi czasu utworu (cały utwór tylko dla krótkich plików <= 60s,
+    a dla standardowych piosenek zgrabne buforowane okno z zapasem ±2s/±5s), więc drobna zmiana `music_start`
+    lub długości montażu trafia w cache bez mielenia całej 3–5 min piosenki na CPU.
     Zwraca słownik: {'words': [...], 'language': 'en', 'cached': bool, 'formatted_text': '...'}.
     """
     if not music_path.is_file():
         raise FileNotFoundError(f"Plik muzyczny nie istnieje: {music_path}")
     if not is_whisper_available():
-        ensure_whisper_installed()
+        raise RuntimeError(
+            "Pakiet faster-whisper nie jest zainstalowany w bieżącym środowisku Python. "
+            "Uruchom ponownie start.bat (pobiera wymagane dodatki automatycznie) lub użyj trybu ręcznego LRC/SRT."
+        )
 
-    stat = music_path.stat()
-    cache_key_raw = json.dumps(
-        {
-            "path": str(music_path.resolve()),
-            "size": stat.st_size,
-            "mtime": round(stat.st_mtime, 2),
-            "start": round(float(music_start), 2),
-            "dur": round(float(duration), 2),
-            "loop": bool(loop_music),
-            "lang": (language or "").strip().lower(),
-            "model": model_size,
-            "prompt": (prompt or "").strip(),
-        },
-        sort_keys=True,
-    )
-    cache_hash = hashlib.sha256(cache_key_raw.encode("utf-8")).hexdigest()[:16]
-    cache_file = LYRICS_CACHE_DIR / f"lyrics_{cache_hash}.json"
+    def _report(stage: str, pct: int, msg: str) -> None:
+        if progress_cb:
+            try:
+                progress_cb(stage, pct, msg)
+            except Exception:
+                pass
 
-    if use_cache and cache_file.is_file():
-        try:
-            data = json.loads(cache_file.read_text(encoding="utf-8"))
-            words = [LyricWord(**w) for w in data.get("words") or []]
-            return {
-                "words": [w.to_dict() for w in words],
-                "language": data.get("language", ""),
-                "cached": True,
-                "formatted_text": format_cues_as_editable_text(words),
-            }
-        except Exception:
-            pass
+    _report("cache", 10, "Sprawdzanie pamięci podręcznej napisów...")
+
+    content_hash = _audio_content_hash(music_path)
+    track_dur = 0.0
+    try:
+        track_dur = float(probe_audio(music_path).get("duration") or 0.0)
+    except Exception:
+        track_dur = 0.0
+
+    safe_start = max(0.0, float(music_start))
+    safe_dur = max(0.5, float(duration))
+    effective_dur = track_dur if track_dur > 0.2 else (safe_start + safe_dur)
+
+    prompt_clean = (prompt or "").strip()
+    prompt_hash = hashlib.sha1(prompt_clean.encode("utf-8")).hexdigest()[:8] if prompt_clean else "noprompt"
+    lang_norm = (language or "").strip().lower() or "auto"
+    size_norm = _resolve_whisper_model_size(model_size)
+    base_prefix = f"lyrics_{LYRICS_CACHE_VERSION}_{content_hash}_{size_norm}_{lang_norm}_{prompt_hash}"
+
+    # Wyznacz realnie potrzebne zakresy utworu (nie miel całego 3–5 min utworu dla krótkiej rolki!)
+    needed_spans: list[tuple[float, float]] = []
+    is_short_full_track = track_dur > 0.2 and track_dur <= 60.0
+    if is_short_full_track:
+        needed_spans.append((0.0, track_dur))
+    elif loop_music and track_dur > 0.2:
+        wrapped_start = safe_start % track_dur
+        if safe_dur >= track_dur:
+            needed_spans.append((0.0, track_dur))
+        elif wrapped_start + safe_dur <= track_dur:
+            needed_spans.append((wrapped_start, wrapped_start + safe_dur))
+        else:
+            # Montaż przechodzi przez koniec piosenki i zawija na jej początek -> dwa krótkie zakresy
+            tail_start = wrapped_start
+            head_end = min(track_dur, (wrapped_start + safe_dur) - track_dur)
+            needed_spans.append((tail_start, track_dur))
+            if head_end > 0.1:
+                needed_spans.append((0.0, head_end))
+    else:
+        req_start = min(effective_dur, safe_start)
+        req_end = min(effective_dur, safe_start + safe_dur)
+        if req_end > req_start + 0.05:
+            needed_spans.append((req_start, req_end))
+
+    if not needed_spans:
+        needed_spans.append((0.0, min(effective_dur, max(1.0, safe_dur))))
+
+    combined_track_words: list[LyricWord] = []
+    detected_lang = language or ""
+    cached_tdur = track_dur
+    all_cached = True
+    missing_spans: list[tuple[float, float, float, float, Path]] = []
+
+    for r_st, r_en in needed_spans:
+        if use_cache:
+            hit = _find_cached_track_lyrics(base_prefix, r_st, r_en)
+            if hit is not None:
+                c_words, c_lang, c_tdur = hit
+                combined_track_words.extend(c_words)
+                if not detected_lang and c_lang:
+                    detected_lang = c_lang
+                if not cached_tdur and c_tdur:
+                    cached_tdur = c_tdur
+                continue
+
+        all_cached = False
+        if is_short_full_track:
+            win_start, win_end = 0.0, track_dur
+            cache_file = LYRICS_CACHE_DIR / f"{base_prefix}_full.json"
+        else:
+            # Zgrabne buforowane okno z zapasem ±2s/±5s wyrównane do 5s (szybkie na CPU, a drobna korekta trafia w cache)
+            win_start = 0.0 if r_st <= 2.0 else max(0.0, math.floor((r_st - 2.0) / 5.0) * 5.0)
+            win_end = min(effective_dur, max(win_start + 10.0, math.ceil((r_en + 5.0) / 5.0) * 5.0))
+            cache_file = LYRICS_CACHE_DIR / f"{base_prefix}_win_{int(win_start)}_{int(win_end)}.json"
+        missing_spans.append((r_st, r_en, win_start, win_end, cache_file))
+
+    if all_cached:
+        sliced = _slice_track_words_for_window(
+            track_words=combined_track_words,
+            music_start=safe_start,
+            duration=safe_dur,
+            track_duration=track_dur or cached_tdur,
+            loop_music=loop_music,
+        )
+        _report("done", 100, "Wczytano z pamięci podręcznej.")
+        return {
+            "words": [w.to_dict() for w in sliced],
+            "language": detected_lang or "en",
+            "cached": True,
+            "formatted_text": format_cues_as_editable_text(sliced),
+        }
 
     temp_dir = Path(tempfile.mkdtemp(prefix="lyrics_whisper_"))
     try:
-        wav_path = _extract_vocal_wav(
-            music_path=music_path,
-            out_wav=temp_dir / "vocal_slice.wav",
-            music_start=music_start,
-            duration=duration,
+        total_missing = len(missing_spans)
+        for idx, (_r_st, _r_en, win_start, win_end, cache_file) in enumerate(missing_spans):
+            _report("extract", 20 + idx * 10, "Wyodrębnianie ścieżki wokalu...")
+            win_dur = max(0.5, win_end - win_start)
+            wav_path = _extract_vocal_wav(
+                music_path=music_path,
+                out_wav=temp_dir / f"vocal_slice_{idx}.wav",
+                music_start=win_start,
+                duration=win_dur,
+                loop_music=False,
+            )
+            seg_pct_start = 55 + int((idx / total_missing) * 40)
+            seg_pct_end = 55 + int(((idx + 1) / total_missing) * 40)
+            rel_words, lang_out = _run_whisper_transcribe(
+                model_size=size_norm,
+                wav_path=wav_path,
+                language=language,
+                prompt=prompt,
+                progress_cb=_report,
+                pct_start=seg_pct_start,
+                pct_end=seg_pct_end,
+            )
+            if lang_out:
+                detected_lang = lang_out
+
+            # Przenieś czasy słów do bezwzględnej osi czasu utworu
+            span_words = [
+                LyricWord(
+                    start=max(0.0, win_start + w.start),
+                    end=max(win_start + w.start + 0.12, win_start + w.end),
+                    text=w.text,
+                )
+                for w in rel_words
+            ]
+            combined_track_words.extend(span_words)
+
+            cache_payload = {
+                "version": LYRICS_CACHE_VERSION,
+                "content_hash": content_hash,
+                "window_start": round(win_start, 3),
+                "window_end": round(win_end, 3),
+                "track_duration": round(effective_dur, 3),
+                "language": detected_lang or "en",
+                "words": [w.to_dict() for w in span_words],
+            }
+            try:
+                cache_file.write_text(json.dumps(cache_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+
+        # Deduplikacja słów jeśli dwa okna nachodziły na siebie
+        combined_track_words.sort(key=lambda item: item.start)
+        deduped: list[LyricWord] = []
+        for w in combined_track_words:
+            if deduped and abs(w.start - deduped[-1].start) < 0.08 and w.text.lower() == deduped[-1].text.lower():
+                continue
+            deduped.append(w)
+
+        sliced = _slice_track_words_for_window(
+            track_words=deduped,
+            music_start=safe_start,
+            duration=safe_dur,
+            track_duration=track_dur or effective_dur,
             loop_music=loop_music,
         )
-        words, detected_lang = _run_whisper_transcribe(
-            model_size=model_size,
-            wav_path=wav_path,
-            language=language,
-            prompt=prompt,
-        )
-        # Ogranicz czasy do długości klipu
-        clamped: list[LyricWord] = []
-        for w in words:
-            if w.start >= duration - 0.05:
-                continue
-            st = max(0.0, w.start)
-            en = min(duration, max(st + 0.12, w.end))
-            clamped.append(LyricWord(start=st, end=en, text=w.text))
-
-        payload = {
-            "words": [w.to_dict() for w in clamped],
-            "language": detected_lang,
-        }
-        try:
-            cache_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception:
-            pass
-
+        _report("done", 100, "Zakończono rozpoznawanie tekstu.")
         return {
-            "words": payload["words"],
-            "language": detected_lang,
+            "words": [w.to_dict() for w in sliced],
+            "language": detected_lang or "en",
             "cached": False,
-            "formatted_text": format_cues_as_editable_text(clamped),
+            "formatted_text": format_cues_as_editable_text(sliced),
         }
     finally:
         import shutil

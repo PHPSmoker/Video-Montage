@@ -22,9 +22,21 @@ SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt"
 def _candidate_bin_dirs() -> list[Path]:
     dirs: list[Path] = [BASE_DIR / "bin"]
     exe_ext = ".exe" if os.name == "nt" else ""
-    # Sprawdź ewentualne sąsiednie katalogi z podfolderem bin/
+    parent = BASE_DIR.parent
+
+    # Jawne sprawdzenie sąsiednich aplikacji ekosystemu (EventCut / Video-Trimmer itp.)
+    explicit_siblings = [
+        parent / "apka do skracania" / "bin",
+        parent / "Video-Trimmer" / "bin",
+        parent / "EventCut Studio" / "bin",
+    ]
+    for cand in explicit_siblings:
+        if cand not in dirs and (cand / f"ffmpeg{exe_ext}").is_file():
+            dirs.append(cand)
+
+    # Sprawdź pozostałe sąsiednie katalogi z podfolderem bin/
     try:
-        for sibling in BASE_DIR.parent.iterdir():
+        for sibling in parent.iterdir():
             if sibling.is_dir():
                 cand = sibling / "bin"
                 if cand not in dirs and (cand / f"ffmpeg{exe_ext}").is_file():
@@ -113,9 +125,130 @@ def get_ffmpeg_version() -> str:
         return f"Brak FFmpeg ({exc})"
 
 
-def _parse_fps(rate_str: str | None) -> float:
+COLOR_TAGS_BT709: list[str] = [
+    "-pix_fmt", "yuv420p",
+    "-colorspace", "bt709",
+    "-color_primaries", "bt709",
+    "-color_trc", "bt709",
+    "-color_range", "tv",
+]
+
+
+@lru_cache(maxsize=4)
+def _detect_hw_encoder_cached(ffmpeg_bin: str) -> tuple[str, bool, str]:
+    """Jednorazowy test 1-klatkowy dostępności enkoderów sprzętowych H.264."""
+    candidates: list[tuple[str, str, list[str]]] = [
+        ("h264_nvenc", "NVIDIA NVENC", ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "20", "-b:v", "0"]),
+        ("h264_qsv", "Intel QuickSync (QSV)", ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "20"]),
+        ("h264_amf", "AMD AMF", ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20"]),
+    ]
+    for enc_id, friendly_name, enc_flags in candidates:
+        # 256x256 jest bezpieczne dla NVENC/QSV/AMF (NVENC odrzuca 64x64 jako poniżej minWidth=145)
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-hide_banner",
+            "-loglevel", "error",
+            "-f", "lavfi",
+            "-i", "color=c=black:s=256x256:r=25:d=0.04",
+            "-frames:v", "1",
+            *enc_flags,
+            "-pix_fmt", "yuv420p",
+            "-f", "null",
+            "-",
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                timeout=4,
+                creationflags=SUBPROCESS_FLAGS,
+            )
+            if proc.returncode == 0:
+                return enc_id, True, friendly_name
+        except Exception:
+            continue
+    return "libx264", False, "CPU (libx264)"
+
+
+def detect_hw_encoder(ffmpeg_bin: str | None = None) -> dict[str, Any]:
+    """Wykrywa (i cachuje) najszybszy dostępny sprzętowy enkoder H.264 z fallbackiem na libx264."""
+    ff = ffmpeg_bin or find_ffmpeg_binaries()[0]
+    enc, is_hw, name = _detect_hw_encoder_cached(ff)
+    return {
+        "encoder": enc,
+        "is_hw": is_hw,
+        "name": name,
+    }
+
+
+def build_h264_encode_args(
+    quality: str = "balanced",
+    use_hw: bool = True,
+    ffmpeg_bin: str | None = None,
+) -> list[str]:
+    """
+    Zwraca spójne argumenty kodowania H.264 (HW z fallbackiem na libx264)
+    wraz ze spójnymi tagami przestrzeni barw BT.709 / TV range.
+    Obsługiwane profile quality: 'fast', 'balanced', 'high', 'intermediate', 'preview'.
+    """
+    q = (quality or "balanced").strip().lower()
+    if q not in ("fast", "balanced", "high", "intermediate", "preview"):
+        q = "balanced"
+
+    enc = "libx264"
+    if use_hw:
+        hw_info = detect_hw_encoder(ffmpeg_bin)
+        if hw_info.get("is_hw"):
+            enc = str(hw_info["encoder"])
+
+    if enc == "h264_nvenc":
+        nv_map = {
+            "intermediate": ("p1", "16"),
+            "preview": ("p2", "23"),
+            "fast": ("p3", "23"),
+            "balanced": ("p4", "20"),
+            "high": ("p5", "17"),
+        }
+        preset, cq = nv_map[q]
+        args = ["-c:v", "h264_nvenc", "-preset", preset, "-rc", "vbr", "-cq", cq, "-b:v", "0"]
+    elif enc == "h264_qsv":
+        qsv_map = {
+            "intermediate": ("veryfast", "16"),
+            "preview": ("veryfast", "23"),
+            "fast": ("faster", "23"),
+            "balanced": ("medium", "20"),
+            "high": ("slow", "17"),
+        }
+        preset, gq = qsv_map[q]
+        args = ["-c:v", "h264_qsv", "-preset", preset, "-global_quality", gq]
+    elif enc == "h264_amf":
+        amf_map = {
+            "intermediate": ("speed", "16"),
+            "preview": ("speed", "23"),
+            "fast": ("speed", "23"),
+            "balanced": ("balanced", "20"),
+            "high": ("quality", "17"),
+        }
+        amf_q, qp = amf_map[q]
+        args = ["-c:v", "h264_amf", "-quality", amf_q, "-rc", "cqp", "-qp_i", qp, "-qp_p", qp]
+    else:
+        cpu_map = {
+            "intermediate": ("ultrafast", "15"),
+            "preview": ("veryfast", "22"),
+            "fast": ("veryfast", "23"),
+            "balanced": ("medium", "20"),
+            "high": ("slow", "17"),
+        }
+        preset, crf = cpu_map[q]
+        args = ["-c:v", "libx264", "-preset", preset, "-crf", crf]
+
+    return [*args, *COLOR_TAGS_BT709]
+
+
+def _parse_fps_optional(rate_str: str | None) -> float | None:
     if not rate_str or rate_str in ("0/0", "N/A"):
-        return 30.0
+        return None
     if "/" in rate_str:
         num_s, den_s = rate_str.split("/", 1)
         try:
@@ -125,14 +258,19 @@ def _parse_fps(rate_str: str | None) -> float:
                 if 1.0 <= val <= 240.0:
                     return round(val, 3)
         except ValueError:
-            pass
+            return None
     try:
         val = float(rate_str)
         if 1.0 <= val <= 240.0:
             return round(val, 3)
     except ValueError:
-        pass
-    return 30.0
+        return None
+    return None
+
+
+def _parse_fps(rate_str: str | None) -> float:
+    parsed = _parse_fps_optional(rate_str)
+    return parsed if parsed is not None else 30.0
 
 
 def _extract_rotation(video_stream: dict[str, Any]) -> int:
@@ -201,7 +339,10 @@ def probe_video(path: Path) -> dict[str, Any]:
             except (ValueError, TypeError):
                 pass
 
-    fps = _parse_fps(v_stream.get("avg_frame_rate") or v_stream.get("r_frame_rate"))
+    avg_fps = _parse_fps_optional(v_stream.get("avg_frame_rate"))
+    r_fps = _parse_fps_optional(v_stream.get("r_frame_rate"))
+    fps = avg_fps or r_fps or 30.0
+    is_vfr = bool(avg_fps is not None and r_fps is not None and abs(avg_fps - r_fps) > 1.5)
     file_size = path.stat().st_size if path.exists() else int(fmt.get("size") or 0)
 
     return {
@@ -209,6 +350,8 @@ def probe_video(path: Path) -> dict[str, Any]:
         "width": width,
         "height": height,
         "fps": fps,
+        "is_vfr": is_vfr,
+        "rotation": rotation,
         "has_audio": a_stream is not None,
         "codec": str(v_stream.get("codec_name") or ""),
         "size": file_size,

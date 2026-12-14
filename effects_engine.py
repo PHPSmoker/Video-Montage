@@ -13,21 +13,32 @@ Obsługuje:
 
 from __future__ import annotations
 
+import array
 import math
 import os
 import random
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import uuid
 import wave
 import zlib
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from ffmpeg_utils import BASE_DIR, SUBPROCESS_FLAGS, find_ffmpeg_binaries, probe_video
+from ffmpeg_utils import (
+    BASE_DIR,
+    SUBPROCESS_FLAGS,
+    build_h264_encode_args,
+    detect_hw_encoder,
+    find_ffmpeg_binaries,
+    probe_video,
+)
+from framing_engine import analyze_smart_framing
 
 FX_CACHE_DIR = BASE_DIR / "workspace" / "fx_cache"
 FX_CACHE_VERSION = "v1"
@@ -137,6 +148,7 @@ SFX_PRESETS: list[dict[str, Any]] = [
     {"id": "hit", "label": "Impact Punch (Uderzenie)", "label_en": "Impact Punch", "lead_in": 0.0},
     {"id": "laser_pop", "label": "Neon Energy Burst", "label_en": "Neon Energy Burst", "lead_in": 0.0},
     {"id": "slowmo_drop", "label": "Slow-Mo Bass Dive", "label_en": "Slow-Mo Bass Dive", "lead_in": 0.0},
+    {"id": "transition_whoosh", "label": "Subtelny świst przejścia", "label_en": "Subtle Transition Whoosh", "lead_in": 0.08},
 ]
 
 SFX_PRESET_MAP = {s["id"]: s for s in SFX_PRESETS}
@@ -610,8 +622,63 @@ def get_sfx_wav(sfx_id: str, cache_dir: Path = FX_CACHE_DIR) -> Path | None:
             samples_l.append(sig)
             samples_r.append(sig)
 
+    elif sfx_id == "transition_whoosh":
+        # Delikatny, kinowy oddech powietrza (~220 ms): gładka obwiednia + przemiatanie pasma + subtelny ciepły sub-puls
+        dur = 0.22
+        peak_t = float(SFX_PRESET_MAP["transition_whoosh"]["lead_in"])  # 0.08s
+        n = int(sr * dur)
+        phase_sub = 0.0
+        lp_l = 0.0
+        lp_r = 0.0
+        hp_l = 0.0
+        hp_r = 0.0
+        for i in range(n):
+            t = i / sr
+            if t < peak_t:
+                # Miękkie narastanie (sinusoidalne)
+                p = t / max(0.001, peak_t)
+                env = sin(p * math.pi * 0.5) ** 1.6
+                sweep = p
+            else:
+                # Jedwabiste opadanie ogona powietrza
+                p = (t - peak_t) / max(0.001, dur - peak_t)
+                env = (max(0.0, 1.0 - p) ** 1.85)
+                sweep = max(0.0, 1.0 - p)
+
+            # Przemiatanie filtra pasmowego (powietrze 380 Hz -> 2200 Hz -> 420 Hz)
+            nl = rng.uniform(-1.0, 1.0)
+            nr = rng.uniform(-1.0, 1.0)
+            lp_alpha = 0.045 + 0.24 * (sweep ** 1.3)
+            hp_alpha = 0.025
+            lp_l = lp_l + lp_alpha * (nl - lp_l)
+            lp_r = lp_r + lp_alpha * (nr - lp_r)
+            hp_l = hp_l + hp_alpha * (lp_l - hp_l)
+            hp_r = hp_r + hp_alpha * (lp_r - hp_r)
+            air_l = (lp_l - hp_l) * 1.9
+            air_r = (lp_r - hp_r) * 1.9
+
+            # Bardzo subtelny, ciepły sub-puls (92 Hz -> 56 Hz) zakotwiczający przejście bez agresywnego huku
+            sub_freq = 56.0 + 36.0 * exp(-t * 14.0)
+            phase_sub += two_pi * sub_freq / sr
+            sub = sin(phase_sub) * 0.20 * exp(-((t - peak_t) ** 2) / 0.0022)
+
+            # Delikatny ruch stereo (L -> R) w trakcie przelotu
+            pan = 0.5 + 0.14 * ((t / dur) * 2.0 - 1.0)
+            gl = math.sqrt(max(0.1, 1.0 - pan)) * 1.35
+            gr = math.sqrt(max(0.1, pan)) * 1.35
+
+            sig_l = tanh((air_l * gl + sub) * env * 1.15) * 0.72
+            sig_r = tanh((air_r * gr + sub) * env * 1.15) * 0.72
+            samples_l.append(sig_l)
+            samples_r.append(sig_r)
+
     _write_stereo_wav(out_path, samples_l, samples_r, sr=sr)
     return out_path
+
+
+def generate_transition_whoosh_wav(cache_dir: Path = FX_CACHE_DIR) -> Path | None:
+    """Zwraca (lub generuje do cache) plik WAV delikatnego kinowego dźwięku przejścia (~220 ms)."""
+    return get_sfx_wav("transition_whoosh", cache_dir=cache_dir)
 
 
 # ─── Mapowanie współrzędnych (x, y) dla trybów dopasowania blur/crop/pad ─────
@@ -634,7 +701,14 @@ def map_point_to_canvas(
     if abs(src_ar - dst_ar) < 0.01:
         return x, y
 
-    if fit_mode == "crop":
+    if fit_mode == "smart_follow" and src_ar > dst_ar + 0.02:
+        # ActionLock Framing podąża za kotwicą (fx.time, fx.x) w poziomie z clampingiem do krawędzi kadru
+        scaled_w = dst_h * src_ar
+        win_x = max(0.0, min(scaled_w - dst_w, x * scaled_w - dst_w * 0.5))
+        nx = (x * scaled_w - win_x) / dst_w
+        return max(0.02, min(0.98, nx)), max(0.02, min(0.98, y))
+
+    if fit_mode in ("crop", "smart_follow"):
         scale = max(dst_w / src_w, dst_h / src_h)
         scaled_w = src_w * scale
         scaled_h = src_h * scale
@@ -746,6 +820,37 @@ def estimate_clip_duration_with_effects(clip_duration: float, effects: list[Impa
 # ─── Składanie ścieżki audio SFX dla całego montażu ──────────────────────────
 
 
+def _read_wav_stereo_48k_float(wav_path: Path) -> list[float] | Any:
+    """Wczytuje plik 16-bit PCM WAV (mono/stereo) jako przeplatane próbki stereo float (-1..1)."""
+    with wave.open(str(wav_path), "rb") as wf:
+        nch = wf.getnchannels()
+        sw = wf.getsampwidth()
+        raw = wf.readframes(wf.getnframes())
+    if sw != 2 or not raw:
+        return []
+    usable = len(raw) - (len(raw) % 2)
+    samples = array.array("h")
+    samples.frombytes(raw[:usable])
+    if sys.byteorder == "big":
+        samples.byteswap()
+    inv = 1.0 / 32768.0
+    if nch == 2:
+        return [s * inv for s in samples]
+    if nch == 1:
+        out: list[float] = []
+        for s in samples:
+            v = s * inv
+            out.append(v)
+            out.append(v)
+        return out
+    # Inna liczba kanałów -> bierzemy pierwsze 2
+    out = []
+    for i in range(0, len(samples) - (nch - 1), nch):
+        out.append(samples[i] * inv)
+        out.append(samples[i + 1] * inv)
+    return out
+
+
 def build_sfx_track(
     sfx_events: list[dict[str, Any]],
     total_duration: float,
@@ -753,13 +858,14 @@ def build_sfx_track(
     global_sfx_volume: float = 1.0,
 ) -> Path | None:
     """
-    Składa jedną ścieżkę stereo WAV 48 kHz ze wszystkimi zdarzeniami SFX z całej kompilacji.
+    Składa jedną ścieżkę stereo WAV 48 kHz ze wszystkimi zdarzeniami SFX z całej kompilacji
+    bezpośrednio w pamięci Pythona (zero procesów FFmpeg — kilkanaście ms!).
     Każdy element sfx_events: {"sfx": str, "time": float, "volume": float}
     """
     if not sfx_events or global_sfx_volume <= 0.001:
         return None
 
-    ffmpeg_path, _ = find_ffmpeg_binaries()
+    sr = 48000
     valid_items: list[tuple[Path, float, float]] = []
     for ev in sfx_events:
         sfx_id = str(ev.get("sfx") or "none")
@@ -777,52 +883,90 @@ def build_sfx_track(
     if not valid_items:
         return None
 
-    cmd = [ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error"]
-    # Input 0: cisza o dokładnej długości total_duration
-    cmd.extend([
-        "-f", "lavfi",
-        "-i", f"anullsrc=channel_layout=stereo:sample_rate=48000:d={max(0.2, total_duration):.3f}",
-    ])
-
-    fg_lines: list[str] = ["[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[base]"]
-    mix_labels = ["[base]"]
-
-    for idx, (wav_p, start_sec, vol) in enumerate(valid_items, start=1):
-        cmd.extend(["-i", str(wav_p)])
-        delay_ms = max(0, int(round(start_sec * 1000.0)))
-        lbl = f"sx{idx}"
-        fg_lines.append(
-            f"[{idx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
-            f"volume={vol:.3f},adelay={delay_ms}|{delay_ms}[{lbl}]"
-        )
-        mix_labels.append(f"[{lbl}]")
-
-    fg_lines.append(
-        f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0,"
-        f"alimiter=limit=0.95[out]"
-    )
-
+    total_frames = max(1, int(round(max(0.2, total_duration) * sr)))
+    total_samples = total_frames * 2
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd.extend([
-        "-filter_complex", ";\n".join(fg_lines),
-        "-map", "[out]",
-        "-c:a", "pcm_s16le",
-        "-ar", "48000",
-        "-ac", "2",
-        str(out_wav_path),
-    ])
 
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=60,
-        creationflags=SUBPROCESS_FLAGS,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"Błąd generowania ścieżki SFX: {proc.stderr[-300:]}")
+    # Szybka ścieżka wektorowa przez numpy (jeśli dostępny), z bezstratnym fallbackiem na stdlib array
+    try:
+        import numpy as np
+
+        mix_np = np.zeros(total_samples, dtype=np.float32)
+        wav_cache_np: dict[Path, Any] = {}
+        for wav_p, start_sec, vol in valid_items:
+            if wav_p not in wav_cache_np:
+                with wave.open(str(wav_p), "rb") as wf:
+                    nch = wf.getnchannels()
+                    raw = wf.readframes(wf.getnframes())
+                arr = np.frombuffer(raw, dtype="<i2").astype(np.float32) * (1.0 / 32768.0)
+                if nch == 1:
+                    arr = np.repeat(arr, 2)
+                elif nch > 2:
+                    arr = arr.reshape(-1, nch)[:, :2].reshape(-1)
+                wav_cache_np[wav_p] = arr
+
+            clip_arr = wav_cache_np[wav_p]
+            start_idx = max(0, int(round(start_sec * sr))) * 2
+            if start_idx >= total_samples or clip_arr.size == 0:
+                continue
+            copy_len = min(clip_arr.size, total_samples - start_idx)
+            mix_np[start_idx : start_idx + copy_len] += clip_arr[:copy_len] * vol
+
+        # Transparentny soft-limiter (liniowy do 0.85, miękkie nasycenie do 0.95)
+        abs_m = np.abs(mix_np)
+        over = abs_m > 0.85
+        if np.any(over):
+            mix_np[over] = np.sign(mix_np[over]) * (
+                0.85 + 0.10 * np.tanh((abs_m[over] - 0.85) / 0.10)
+            )
+        pcm_bytes = np.clip(mix_np * 32767.0, -32768.0, 32767.0).astype("<i2").tobytes()
+    except Exception:
+        mix_buf = array.array("f", [0.0]) * total_samples
+        wav_cache_py: dict[Path, list[float]] = {}
+        active_lo = total_samples
+        active_hi = 0
+
+        for wav_p, start_sec, vol in valid_items:
+            if wav_p not in wav_cache_py:
+                wav_cache_py[wav_p] = _read_wav_stereo_48k_float(wav_p)
+            clip_s = wav_cache_py[wav_p]
+            start_idx = max(0, int(round(start_sec * sr))) * 2
+            if start_idx >= total_samples or not clip_s:
+                continue
+            end_idx = min(total_samples, start_idx + len(clip_s))
+            for i in range(end_idx - start_idx):
+                mix_buf[start_idx + i] += clip_s[i] * vol
+            if start_idx < active_lo:
+                active_lo = start_idx
+            if end_idx > active_hi:
+                active_hi = end_idx
+
+        out_i16 = array.array("h", [0]) * total_samples
+        tanh = math.tanh
+        if active_lo < active_hi:
+            for i in range(active_lo, active_hi):
+                v = mix_buf[i]
+                if v > 0.85:
+                    v = 0.85 + 0.10 * tanh((v - 0.85) / 0.10)
+                elif v < -0.85:
+                    v = -0.85 - 0.10 * tanh((-v - 0.85) / 0.10)
+                iv = int(v * 32767.0)
+                if iv > 32767:
+                    iv = 32767
+                elif iv < -32768:
+                    iv = -32768
+                out_i16[i] = iv
+        if sys.byteorder == "big":
+            out_i16.byteswap()
+        pcm_bytes = out_i16.tobytes()
+
+    tmp = out_wav_path.with_suffix(".tmp")
+    with wave.open(str(tmp), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm_bytes)
+    tmp.replace(out_wav_path)
     return out_wav_path
 
 
@@ -834,8 +978,65 @@ def _even(n: int) -> int:
     return val if val % 2 == 0 else val - 1
 
 
-def _norm_clip_filter(width: int, height: int, fps: int, fit_mode: str, out_label: str = "vnorm") -> str:
-    if fit_mode == "crop":
+@lru_cache(maxsize=4)
+def _detect_filter_script_flag(ffmpeg_bin: str) -> str | None:
+    """Wykrywa (i cachuje) flagę ładowania filter_complex z pliku: `-/filter_complex` (FFmpeg 7+/9.1) lub `-filter_complex_script`."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="ff_fgflag_") as td:
+            script_p = Path(td) / "test.fg"
+            script_p.write_text("[0:v]scale=64:64[vout]\n", encoding="utf-8")
+            for flag in ("-/filter_complex", "-filter_complex_script"):
+                res = subprocess.run(
+                    [
+                        ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                        "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.04",
+                        flag, str(script_p),
+                        "-map", "[vout]", "-frames:v", "1", "-f", "null", "-",
+                    ],
+                    capture_output=True,
+                    timeout=4,
+                    creationflags=SUBPROCESS_FLAGS,
+                )
+                if res.returncode == 0:
+                    return flag
+    except Exception:
+        pass
+    return None
+
+
+def _norm_clip_filter(
+    width: int,
+    height: int,
+    fps: int,
+    fit_mode: str,
+    out_label: str = "vnorm",
+    src_w: int = 0,
+    src_h: int = 0,
+    framing_info: dict[str, Any] | None = None,
+) -> str:
+    # Smart-passthrough: gdy proporcje klipu pasują do celu, pomijamy kosztowne blur/pad/crop/pan
+    if src_w > 0 and src_h > 0 and height > 0:
+        src_ar = src_w / src_h
+        dst_ar = width / height
+        if abs(src_ar - dst_ar) < 0.015:
+            if src_w == width and src_h == height:
+                return f"[0:v]fps={fps},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[{out_label}]"
+            return (
+                f"[0:v]scale={width}:{height},"
+                f"fps={fps},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[{out_label}]"
+            )
+
+    if fit_mode == "smart_follow" and framing_info and framing_info.get("needs_pan"):
+        sw = int(framing_info["scaled_w"])
+        sh = int(framing_info["scaled_h"])
+        cx_expr = str(framing_info["crop_x_expr"])
+        return (
+            f"[0:v]setpts=PTS-STARTPTS,scale={sw}:{sh}:flags=lanczos,"
+            f"crop={width}:{height}:x='{cx_expr}':y=0,"
+            f"setsar=1,fps={fps},format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[{out_label}]"
+        )
+
+    if fit_mode in ("crop", "smart_follow"):
         return (
             f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},fps={fps},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[{out_label}]"
@@ -919,8 +1120,35 @@ def render_clip_with_effects(
     cmd = [ffmpeg_path, "-y", "-hide_banner", "-loglevel", "warning", "-i", str(input_path)]
     fg_lines: list[str] = []
 
-    # 1. Normalizacja obrazu
-    fg_lines.append(_norm_clip_filter(width, height, fps, fit_mode, out_label="vbase"))
+    # 1. Normalizacja obrazu (ze smart-passthrough lub ActionLock Framing smart_follow)
+    framing_info: dict[str, Any] | None = None
+    if fit_mode == "smart_follow":
+        try:
+            anchors = [(fx.time, fx.x) for fx in norm_effects] if norm_effects else None
+            framing_info = analyze_smart_framing(
+                video_path=input_path,
+                src_w=src_w,
+                src_h=src_h,
+                dst_w=width,
+                dst_h=height,
+                anchor_points=anchors,
+                use_cache=True,
+            )
+        except Exception:
+            framing_info = None
+
+    fg_lines.append(
+        _norm_clip_filter(
+            width,
+            height,
+            fps,
+            fit_mode,
+            out_label="vbase",
+            src_w=src_w,
+            src_h=src_h,
+            framing_info=framing_info,
+        )
+    )
     cur_v = "vbase"
     cur_a: str | None = None
 
@@ -1033,7 +1261,7 @@ def render_clip_with_effects(
         )
         cur_v = "vpunch"
 
-    # 4. RGB Split / Chromatic Aberration (dla rgb_glitch, shockwave i super_impact)
+    # 4. RGB Split / Chromatic Aberration (natywny chromashift w YUV420p — bez konwersji całego klipu do RGBA!)
     rgb_items = [m for m in mapped_effects if m["fx"].type in ("rgb_glitch", "shockwave", "super_impact")]
     if rgb_items:
         rgb_chain: list[str] = []
@@ -1045,27 +1273,39 @@ def render_clip_with_effects(
             scale_px = max(4, int(round(width * 0.011 * inten)))
 
             if fx_t == "rgb_glitch":
-                # 3 agresywne pulsy glitchowe z naprzemiennym przesunięciem pion/poziom
+                # 3 agresywne pulsy glitchowe z naprzemiennym przesunięciem chrominancji Cb/Cr
                 s1 = min(40, int(scale_px * 1.45))
                 s2 = min(32, int(scale_px * 0.95))
                 s3 = max(3, int(scale_px * 0.45))
+                v1 = max(2, s1 // 3)
+                v2 = max(2, s2 // 3)
                 t_a = round(t0 + min(0.09, d * 0.28), 3)
                 t_b = round(t0 + min(0.19, d * 0.60), 3)
                 t_c = round(t0 + min(0.30, d * 0.92), 3)
-                rgb_chain.append(f"rgbashift=rh={s1}:bh=-{s1}:rv={max(2, s1//3)}:bv=-{max(2, s1//3)}:enable='between(t,{t0:.3f},{t_a:.3f})'")
-                rgb_chain.append(f"rgbashift=rh=-{s2}:bh={s2}:gh={max(2, s2//3)}:enable='between(t,{t_a:.3f},{t_b:.3f})'")
-                rgb_chain.append(f"rgbashift=rh={s3}:bh=-{s3}:enable='between(t,{t_b:.3f},{t_c:.3f})'")
+                rgb_chain.append(
+                    f"chromashift=crh={s1}:cbh=-{s1}:crv={v1}:cbv=-{v1}:edge=smear:enable='between(t,{t0:.3f},{t_a:.3f})'"
+                )
+                rgb_chain.append(
+                    f"chromashift=crh=-{s2}:cbh={s2}:crv=-{v2}:cbv={v2}:edge=smear:enable='between(t,{t_a:.3f},{t_b:.3f})'"
+                )
+                rgb_chain.append(
+                    f"chromashift=crh={s3}:cbh=-{s3}:edge=smear:enable='between(t,{t_b:.3f},{t_c:.3f})'"
+                )
             else:
                 # 2 gładkie pulsy shockwave/impact chromatic split
                 s1 = min(34, int(scale_px * (1.15 if fx_t == "super_impact" else 1.0)))
                 s2 = max(3, int(s1 * 0.48))
                 t_a = round(t0 + min(0.10, d * 0.28), 3)
                 t_b = round(t0 + min(0.22, d * 0.62), 3)
-                rgb_chain.append(f"rgbashift=rh={s1}:bh=-{s1}:enable='between(t,{t0:.3f},{t_a:.3f})'")
-                rgb_chain.append(f"rgbashift=rh={s2}:bh=-{s2}:enable='between(t,{t_a:.3f},{t_b:.3f})'")
+                rgb_chain.append(
+                    f"chromashift=crh={s1}:cbh=-{s1}:edge=smear:enable='between(t,{t0:.3f},{t_a:.3f})'"
+                )
+                rgb_chain.append(
+                    f"chromashift=crh={s2}:cbh=-{s2}:edge=smear:enable='between(t,{t_a:.3f},{t_b:.3f})'"
+                )
 
         if rgb_chain:
-            fg_lines.append(f"[{cur_v}]format=rgba,{','.join(rgb_chain)},format=yuv420p[vrgb]")
+            fg_lines.append(f"[{cur_v}]{','.join(rgb_chain)}[vrgb]")
             cur_v = "vrgb"
 
     # 5. Krótki błysk ekspozycji i nasycenia (Exposure Flash Pop) dla flare / combo / shockwave / glitch
@@ -1220,7 +1460,16 @@ def render_clip_with_effects(
         fg_lines.append(f"[{cur_v}]format=yuv420p,setsar=1,settb=AVTB[vout]")
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        cmd.extend(["-filter_complex", ";\n".join(fg_lines), "-map", "[vout]"])
+        fg_str = ";\n".join(fg_lines)
+        script_flag = _detect_filter_script_flag(ffmpeg_path) if len(fg_str) > 6000 else None
+        if script_flag:
+            if temp_sfx_dir is None:
+                temp_sfx_dir = Path(tempfile.mkdtemp(prefix="clip_fx_fg_"))
+            fg_file = temp_sfx_dir / "fx_filtergraph.txt"
+            fg_file.write_text(fg_str + "\n", encoding="utf-8")
+            cmd.extend([script_flag, str(fg_file), "-map", "[vout]"])
+        else:
+            cmd.extend(["-filter_complex", fg_str, "-map", "[vout]"])
 
         if cur_a is not None:
             if fast_preview:
@@ -1230,35 +1479,48 @@ def render_clip_with_effects(
         else:
             cmd.append("-an")
 
-        if fast_preview:
-            cmd.extend([
-                "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-crf", "22",
-                "-pix_fmt", "yuv420p",
-                "-movflags", "+faststart",
-                str(output_path),
-            ])
-        else:
-            cmd.extend([
-                "-c:v", "libx264",
-                "-preset", "ultrafast",
-                "-crf", "14",
-                "-pix_fmt", "yuv420p",
-                str(output_path),
-            ])
+        enc_quality = "preview" if fast_preview else "intermediate"
+        extra_out = ["-movflags", "+faststart"] if fast_preview else []
+        hw_info = detect_hw_encoder(ffmpeg_path)
+        proc = None
 
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=300,
-            creationflags=SUBPROCESS_FLAGS,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"Błąd renderowania efektów na klipie {input_path.name}:\n{proc.stderr[-600:]}")
+        if hw_info.get("is_hw"):
+            hw_cmd = [
+                *cmd,
+                *build_h264_encode_args(quality=enc_quality, use_hw=True, ffmpeg_bin=ffmpeg_path),
+                *extra_out,
+                str(output_path),
+            ]
+            proc = subprocess.run(
+                hw_cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+                creationflags=SUBPROCESS_FLAGS,
+            )
+            if proc.returncode != 0 or not output_path.is_file() or output_path.stat().st_size == 0:
+                proc = None
+
+        if proc is None:
+            cpu_cmd = [
+                *cmd,
+                *build_h264_encode_args(quality=enc_quality, use_hw=False, ffmpeg_bin=ffmpeg_path),
+                *extra_out,
+                str(output_path),
+            ]
+            proc = subprocess.run(
+                cpu_cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+                creationflags=SUBPROCESS_FLAGS,
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(f"Błąd renderowania efektów na klipie {input_path.name}:\n{proc.stderr[-600:]}")
     finally:
         if temp_sfx_dir is not None:
             shutil.rmtree(temp_sfx_dir, ignore_errors=True)

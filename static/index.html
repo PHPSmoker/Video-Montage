@@ -3,456 +3,641 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Montaż Kompilacji — FFmpeg Studio</title>
+  <title>Video Montage Studio</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Górny pasek aplikacji -->
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="logo-badge">🎬</div>
-      <div>
-        <h1 class="app-title" data-i18n="app_title">Montaż Kompilacji</h1>
-        <p class="app-subtitle" data-i18n="app_subtitle">Masowe łączenie klipów z przejściami i ciągłym podkładem muzycznym</p>
-      </div>
-    </div>
-    <div class="topbar-right">
-      <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
-        <button type="button" class="lang-btn" data-lang="pl">PL</button>
-        <button type="button" class="lang-btn" data-lang="en">EN</button>
-      </div>
-      <div id="ffmpegBadge" class="status-pill status-loading" data-i18n-title="ffmpeg_checking" title="Sprawdzanie FFmpeg...">
-        <span class="dot"></span>
-        <span id="ffmpegBadgeText" data-i18n="ffmpeg_checking">Sprawdzanie FFmpeg...</span>
-      </div>
-      <button id="btnOpenOutput" class="btn btn-ghost" data-i18n="btn_open_output" data-i18n-title="btn_open_output_title" title="Otwórz folder output w Eksploratorze">
-        📁 Folder output
-      </button>
-    </div>
-  </header>
-
-  <!-- Główny układ dwukolumnowy -->
-  <main class="studio-layout">
-    <!-- LEWA KOLUMNA: Import, lista klipów, podgląd wyniku -->
-    <section class="workspace-col">
-      <!-- Strefa wrzucania plików -->
-      <div class="card import-card">
-        <div id="videoDropzone" class="dropzone" tabindex="0">
-          <input id="videoFileInput" type="file" accept="video/*" multiple hidden />
-          <div class="dropzone-icon">📹</div>
-          <div class="dropzone-text">
-            <strong data-i18n="drop_title">Przeciągnij i upuść przycięte filmy tutaj</strong>
-            <span data-i18n="drop_subtitle">albo kliknij, aby wybrać wiele plików naraz (MP4, MOV, MKV, WEBM, AVI)</span>
+  <div class="app-shell" id="appShell">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/>
+              <path d="M8.5 4.5v15M15.5 4.5v15"/>
+              <path d="M10.5 9.5l4 2.5-4 2.5v-5z" fill="currentColor" stroke="none"/>
+            </svg>
           </div>
-          <button id="btnPickVideos" type="button" class="btn btn-secondary" data-i18n="btn_pick_videos">Wybierz pliki</button>
+          <div class="brand-text">
+            <span class="brand-name">Video Montage <span class="accent-text">Studio</span></span>
+            <div class="brand-status-row">
+              <span class="brand-badge" id="ffmpegBadge" data-i18n-title="ffmpeg_checking" title="Sprawdzanie FFmpeg...">
+                <span class="dot"></span>
+                <span id="ffmpegBadgeText" data-i18n="ffmpeg_checking">Sprawdzanie FFmpeg...</span>
+              </span>
+              <span class="hw-badge hidden" id="hwEncoderBadge">CPU</span>
+            </div>
+          </div>
         </div>
+      </div>
 
-        <div id="uploadProgressWrap" class="upload-progress hidden">
+      <div class="topbar-center">
+        <button type="button" class="btn btn-primary-soft" id="btnTopAddFiles" data-i18n-title="btn_add_files_title" title="Wybierz pliki wideo z dysku (zero-copy)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          <span data-i18n="btn_add_files">Dodaj filmy</span>
+        </button>
+        <button type="button" class="btn btn-ghost" id="btnTopAddFolder" data-i18n-title="btn_add_folder_title" title="Wczytaj wszystkie filmy z folderu (zero-copy)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+          <span data-i18n="btn_add_folder">Dodaj folder</span>
+        </button>
+        <button type="button" class="btn btn-handoff btn-sm hidden" id="btnTopLoadHandoff" data-i18n-title="btn_load_handoff_title" title="Wczytaj klipy wyeksportowane z EventCut Studio wraz z wykrytymi momentami akcji">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          <span id="btnTopLoadHandoffText">Wczytaj ostatnie cięcia</span>
+        </button>
+        <div class="divider-v"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnOpenProject" data-i18n-title="btn_open_project_title" title="Otwórz projekt (.ecmix)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/><path d="M12 15v-5m0 0l-2.5 2.5M12 10l2.5 2.5"/></svg>
+          <span data-i18n="btn_open_project">Otwórz</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnSaveProject" data-i18n-title="btn_save_project_title" title="Zapisz projekt (.ecmix)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+          <span data-i18n="btn_save_project">Zapisz</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnOpenHistory" data-i18n-title="btn_history_title" title="Wygenerowane kompilacje (output/)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span data-i18n="btn_history">Historia</span>
+          <span class="count-badge" id="outputsCountBadge">0</span>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="pl">PL</button>
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnOpenOutput" data-i18n-title="btn_open_output_title" title="Otwórz folder output w Eksploratorze">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/><path d="M12 11v5M9.5 13.5L12 11l2.5 2.5"/></svg>
+          <span data-i18n="btn_open_output">Folder output</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Hidden file inputs (fallback when native dialogs are unavailable or for browser pickers) -->
+    <input id="videoFileInput" type="file" accept="video/*" multiple hidden />
+    <input id="musicFileInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus" hidden />
+
+    <!-- Main 2-Column Studio Workspace -->
+    <main class="workspace">
+      <!-- LEFT: Empty Hero OR Clip Sequence + Result Preview -->
+      <section class="workspace-col">
+        <!-- Upload progress bar (shown only during Drag & Drop HTTP upload) -->
+        <div id="uploadProgressWrap" class="upload-progress-bar hidden">
           <div class="upload-progress-row">
-            <span id="uploadProgressLabel" data-i18n="upload_label_default">Przesyłanie klipów...</span>
-            <span id="uploadProgressPct">0%</span>
+            <span id="uploadProgressLabel" data-i18n="upload_label_default">Wczytywanie klipów...</span>
+            <span id="uploadProgressPct" class="mono">0%</span>
           </div>
           <div class="progress-track"><div id="uploadProgressBar" class="progress-fill"></div></div>
         </div>
 
-        <!-- Szybki import z folderu lokalnego -->
-        <div class="folder-import-row">
-          <span class="folder-label" data-i18n="folder_label">Lub wczytaj cały folder z dysku (bez kopiowania):</span>
-          <div class="folder-controls">
-            <input
-              id="folderPathInput"
-              type="text"
-              class="input"
-              data-i18n-placeholder="folder_placeholder"
-              placeholder="np. D:\filmy\przyciete"
-            />
-            <button id="btnBrowseFolder" type="button" class="btn btn-ghost" data-i18n="btn_browse_folder" data-i18n-title="btn_browse_folder_title" title="Wybierz folder w oknie systemowym">
-              📂 Przeglądaj
-            </button>
-            <label class="checkbox-inline" data-i18n-title="checkbox_subfolders_title" title="Uwzględnij również podfoldery">
-              <input id="folderRecursive" type="checkbox" />
-              <span data-i18n="checkbox_subfolders">Podfoldery</span>
-            </label>
-            <button id="btnImportFolder" type="button" class="btn btn-secondary" data-i18n="btn_import_folder">Wczytaj</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Pasek narzędzi listy klipów -->
-      <div class="card clips-card">
-        <div class="clips-header">
-          <div class="clips-stats">
-            <h2><span data-i18n="clips_heading">Kolejność klipów</span> <span id="clipCountBadge" class="count-pill">0</span></h2>
-            <div class="meta-pills">
-              <span class="meta-pill"><span data-i18n="raw_duration_label">Suma klipów:</span> <strong id="rawDurationText">0:00</strong></span>
-              <span class="meta-pill accent-pill"><span data-i18n="est_duration_label">Szacowana kompilacja:</span> <strong id="estDurationText">0:00</strong></span>
+        <!-- Empty Welcome Hero (shown when 0 clips) -->
+        <div class="empty-stage" id="emptyStage">
+          <div class="drop-hero" id="videoDropzone" tabindex="0">
+            <div class="hero-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="6" y="10" width="36" height="28" rx="5"/>
+                <path d="M17 10v28M31 10v28"/>
+                <path d="M21 19l8 5-8 5v-10z" fill="currentColor" stroke="none"/>
+              </svg>
             </div>
-          </div>
-          <div class="clips-actions">
-            <button id="btnSortName" class="btn btn-sm btn-ghost" data-i18n="btn_sort_name" data-i18n-title="btn_sort_name_title" title="Sortuj po nazwie A-Z">A–Z</button>
-            <button id="btnSortDuration" class="btn btn-sm btn-ghost" data-i18n="btn_sort_duration" data-i18n-title="btn_sort_duration_title" title="Sortuj od najkrótszych">⏱ Czas</button>
-            <button id="btnShuffle" class="btn btn-sm btn-ghost" data-i18n="btn_shuffle" data-i18n-title="btn_shuffle_title" title="Losowo przemieszaj kolejność klipów">🎲 Losuj</button>
-            <button id="btnClearClips" class="btn btn-sm btn-danger-ghost" data-i18n="btn_clear_clips" data-i18n-title="btn_clear_clips_title" title="Usuń wszystkie klipy z listy">🗑 Wyczyść</button>
-          </div>
-        </div>
-
-        <p class="drag-hint" id="dragHint" data-i18n-html="drag_hint_html">
-          Przeciągaj karty za uchwyt <strong>⋮⋮</strong>, aby zmienić kolejność. Kliknij miniaturę, aby zobaczyć podgląd klipu.
-        </p>
-
-        <!-- Lista klipów -->
-        <div id="clipsEmptyState" class="empty-state">
-          <div class="empty-emoji">🎞️</div>
-          <p data-i18n="empty_clips_title">Lista klipów jest pusta</p>
-          <span data-i18n="empty_clips_subtitle">Wrzuć przycięte filmiki metodą Drag &amp; Drop albo wczytaj folder z dysku.</span>
-        </div>
-
-        <div id="clipsList" class="clips-list"></div>
-      </div>
-
-      <!-- Karta gotowego wyniku (pojawia się po ukończeniu renderu) -->
-      <div id="resultCard" class="card result-card hidden">
-        <div class="result-header">
-          <div>
-            <h2 data-i18n="result_heading">✅ Gotowa kompilacja</h2>
-            <p id="resultMetaText" class="result-meta"></p>
-          </div>
-          <div class="result-actions">
-            <a id="btnDownloadResult" class="btn btn-primary" href="#" download data-i18n="btn_download_mp4">⬇ Pobierz MP4</a>
-            <button id="btnOpenResultFolder" class="btn btn-ghost" data-i18n="btn_show_in_folder">📁 Pokaż w folderze</button>
-          </div>
-        </div>
-        <div class="result-player-wrap">
-          <video id="resultVideo" controls playsinline></video>
-        </div>
-      </div>
-
-      <!-- Historia wygenerowanych plików w output/ -->
-      <div class="card outputs-card">
-        <div class="section-header-row">
-          <h2><span data-i18n="outputs_heading">📁 Wygenerowane kompilacje</span> <span id="outputsCountBadge" class="count-pill">0</span></h2>
-          <button id="btnRefreshOutputs" class="btn btn-sm btn-ghost" data-i18n="btn_refresh">↻ Odśwież</button>
-        </div>
-        <div id="outputsList" class="outputs-list"></div>
-      </div>
-    </section>
-
-    <!-- PRAWA KOLUMNA: Ustawienia muzyki, przejść, formatu i render -->
-    <aside class="sidebar-col">
-      <!-- 1. Podkład muzyczny i dźwięk -->
-      <div class="card settings-card">
-        <div class="card-title-row">
-          <h2 data-i18n="music_heading">🎵 Podkład muzyczny i dźwięk</h2>
-          <span class="tag-pill" data-i18n="music_tag">1 ciągła ścieżka</span>
-        </div>
-
-        <div id="musicDropzone" class="music-dropzone" tabindex="0">
-          <input id="musicFileInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus" hidden />
-          <div id="musicEmptyView" class="music-empty">
-            <span class="music-icon">🎧</span>
-            <div>
-              <strong data-i18n="music_drop_title">Wrzuć utwór muzyczny (MP3, WAV, M4A...)</strong>
-              <small data-i18n="music_drop_subtitle">Zagra jako jeden długi, płynny podkład przez całą kompilację</small>
+            <h1 data-i18n="hero_title">Łącz klipy w płynne kompilacje</h1>
+            <p class="hero-subtitle" data-i18n-html="hero_subtitle_html">
+              Wybierz przycięte nagrania, dodaj przejścia, efekty <strong>Impact FX</strong>, napisy i ciągłą muzykę — 100% lokalnie bez kopiowania plików źródłowych.
+            </p>
+            <div class="hero-cta-row">
+              <button type="button" class="btn btn-primary btn-lg" id="btnHeroAddFiles">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/></svg>
+                <span data-i18n="hero_btn_files">Wybierz filmy z dysku</span>
+              </button>
+              <button type="button" class="btn btn-secondary btn-lg" id="btnHeroAddFolder">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+                <span data-i18n="hero_btn_folder">Wybierz cały folder</span>
+              </button>
+              <button type="button" class="btn btn-handoff btn-lg hidden" id="btnHeroLoadHandoff" data-i18n-title="btn_load_handoff_title" title="Wczytaj klipy wyeksportowane z EventCut Studio wraz z wykrytymi momentami akcji">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                <span id="btnHeroLoadHandoffText">Wczytaj ostatnie cięcia</span>
+              </button>
             </div>
-          </div>
-          <div id="musicLoadedView" class="music-loaded hidden">
-            <div class="music-loaded-top">
-              <div class="music-file-info">
-                <strong id="musicFileName">utwor.mp3</strong>
-                <span id="musicFileMeta">0:00</span>
+            <p class="hero-drop-note" data-i18n="hero_drop_note">lub przeciągnij i upuść pliki wideo / audio bezpośrednio w to okno</p>
+
+            <div class="hero-features">
+              <div class="feature-chip"><span class="chip-dot green"></span><span data-i18n="hero_feat_zerocopy">Zero-copy import z dysku</span></div>
+              <div class="feature-chip"><span class="chip-dot indigo"></span><span data-i18n="hero_feat_transitions">30+ płynnych przejść xfade</span></div>
+              <div class="feature-chip"><span class="chip-dot amber"></span><span data-i18n="hero_feat_fx">Impact FX, SFX i Kinetic Lyrics</span></div>
+            </div>
+
+            <details class="manual-folder-details" id="manualFolderDetails">
+              <summary data-i18n="hero_manual_folder">Wklej ścieżkę folderu ręcznie</summary>
+              <div class="folder-controls">
+                <input
+                  id="folderPathInput"
+                  type="text"
+                  class="input"
+                  data-i18n-placeholder="folder_placeholder"
+                  placeholder="np. D:\filmy\Przyciete"
+                />
+                <label class="checkbox-inline" data-i18n-title="checkbox_subfolders_title" title="Uwzględnij również podfoldery">
+                  <input id="folderRecursive" type="checkbox" />
+                  <span data-i18n="checkbox_subfolders">Podfoldery</span>
+                </label>
+                <button id="btnImportFolder" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_import_folder">Wczytaj</button>
               </div>
-              <div class="music-loaded-btns">
-                <button id="btnChangeMusic" type="button" class="btn btn-sm btn-ghost" data-i18n="btn_change_music">Zmień</button>
-                <button id="btnRemoveMusic" type="button" class="btn btn-sm btn-danger-ghost" data-i18n-title="btn_remove_music_title" title="Usuń podkład">✕</button>
+            </details>
+          </div>
+        </div>
+
+        <!-- Active Clips Workspace (shown when >= 1 clip) -->
+        <div class="clips-stage hidden" id="clipsStage">
+          <!-- Finished Result Card (shown after render completes) -->
+          <div id="resultCard" class="result-card hidden">
+            <div class="result-header">
+              <div class="result-title-group">
+                <span class="result-status-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>
+                </span>
+                <div>
+                  <h2 data-i18n="result_heading">Gotowa kompilacja</h2>
+                  <p id="resultMetaText" class="result-meta mono"></p>
+                </div>
+              </div>
+              <div class="result-actions">
+                <a id="btnDownloadResult" class="btn btn-primary btn-sm" href="#" download>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                  <span data-i18n="btn_download_mp4">Pobierz MP4</span>
+                </a>
+                <button id="btnOpenResultFolder" type="button" class="btn btn-ghost btn-sm">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+                  <span data-i18n="btn_show_in_folder">Pokaż w folderze</span>
+                </button>
+                <button id="btnDismissResult" type="button" class="icon-btn" data-i18n-title="btn_dismiss" title="Ukryj">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
               </div>
             </div>
-            <audio id="musicAudioPreview" controls preload="metadata"></audio>
-          </div>
-        </div>
-
-        <div class="control-group">
-          <div class="control-label-row">
-            <label for="musicVolumeSlider" data-i18n="lbl_music_volume">Głośność podkładu muzycznego</label>
-            <span id="musicVolumeVal" class="value-badge">85%</span>
-          </div>
-          <input id="musicVolumeSlider" type="range" min="0" max="150" step="5" value="85" />
-        </div>
-
-        <div class="control-group">
-          <div class="control-label-row">
-            <label for="origVolumeSlider" data-i18n="lbl_orig_volume">Głośność oryginalnego audio klipów</label>
-            <div class="inline-quick">
-              <button id="btnMuteOrig" type="button" class="mini-chip" data-i18n="btn_mute_orig">🔇 Wycisz</button>
-              <button id="btnLowOrig" type="button" class="mini-chip">25%</button>
-              <button id="btnFullOrig" type="button" class="mini-chip">100%</button>
-              <span id="origVolumeVal" class="value-badge">25%</span>
-            </div>
-          </div>
-          <input id="origVolumeSlider" type="range" min="0" max="150" step="5" value="25" />
-        </div>
-
-        <div class="control-group">
-          <div class="control-label-row">
-            <label for="sfxVolumeSlider" data-i18n="lbl_sfx_volume">Głośność dźwięków efektów (SFX)</label>
-            <span id="sfxVolumeVal" class="value-badge">100%</span>
-          </div>
-          <input id="sfxVolumeSlider" type="range" min="0" max="150" step="5" value="100" />
-        </div>
-
-        <div class="grid-2">
-          <div class="control-group">
-            <label for="musicStartInput" data-i18n="lbl_music_start">Start utworu (sek.)</label>
-            <input id="musicStartInput" type="number" class="input" min="0" step="1" value="0" />
-          </div>
-          <div class="control-group checkbox-align">
-            <label class="checkbox-card">
-              <input id="loopMusicCheck" type="checkbox" checked />
-              <span data-i18n="lbl_loop_music">Zapętl muzykę, jeśli film jest dłuższy</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div class="control-group">
-            <div class="control-label-row">
-              <label for="musicFadeInSlider" data-i18n="lbl_music_fade_in">Fade-in muzyki</label>
-              <span id="musicFadeInVal" class="value-badge">1.5s</span>
-            </div>
-            <input id="musicFadeInSlider" type="range" min="0" max="6" step="0.5" value="1.5" />
-          </div>
-          <div class="control-group">
-            <div class="control-label-row">
-              <label for="musicFadeOutSlider" data-i18n="lbl_music_fade_out">Fade-out muzyki</label>
-              <span id="musicFadeOutVal" class="value-badge">2.5s</span>
-            </div>
-            <input id="musicFadeOutSlider" type="range" min="0" max="8" step="0.5" value="2.5" />
-          </div>
-        </div>
-      </div>
-
-      <!-- 1.5. Kinetyczne napisy piosenki (Kinetic Lyrics) -->
-      <div class="card settings-card lyrics-card">
-        <div class="card-title-row">
-          <h2 data-i18n="lyrics_heading">🎤 Tekst piosenki (Kinetic Lyrics)</h2>
-          <span class="tag-pill" data-i18n="lyrics_tag">Auto-sync AI</span>
-        </div>
-
-        <label class="checkbox-card lyrics-toggle-card">
-          <input id="lyricsEnabledCheck" type="checkbox" />
-          <span data-i18n="lyrics_enable_label">Wyświetlaj kinetyczny tekst piosenki na wideo</span>
-        </label>
-
-        <div id="lyricsOptionsWrap" class="lyrics-options hidden">
-          <div class="control-group">
-            <label for="lyricsStyleSelect" data-i18n="lyrics_lbl_style">Styl napisów</label>
-            <select id="lyricsStyleSelect" class="select"></select>
-            <small id="lyricsStyleDesc" class="fx-type-desc"></small>
-          </div>
-
-          <div class="control-group">
-            <label data-i18n="lyrics_lbl_position">Pozycja na ekranie</label>
-            <div class="segmented" id="lyricsPosGroup">
-              <button type="button" class="seg-btn active" data-pos="upper" data-i18n="lyrics_pos_upper">Góra-środek</button>
-              <button type="button" class="seg-btn" data-pos="center" data-i18n="lyrics_pos_center">Środek</button>
-              <button type="button" class="seg-btn" data-pos="lower" data-i18n="lyrics_pos_lower">Dół-środek</button>
+            <div class="result-player-wrap">
+              <video id="resultVideo" controls playsinline></video>
             </div>
           </div>
 
-          <div class="control-group">
-            <label data-i18n="lyrics_lbl_color">Kolor akcentu / poświaty</label>
-            <div id="lyricsColorSwatches" class="fx-color-swatches"></div>
-          </div>
-
-          <div class="grid-2">
-            <div class="control-group">
-              <div class="control-label-row">
-                <label for="lyricsScaleSlider" data-i18n="lyrics_lbl_scale">Rozmiar tekstu</label>
-                <span id="lyricsScaleVal" class="value-badge">1.0x</span>
+          <!-- Clips Toolbar -->
+          <div class="clips-toolbar">
+            <div class="clips-toolbar-left">
+              <h2 data-i18n="clips_heading">Kolejność klipów</h2>
+              <span id="clipCountBadge" class="count-badge">0</span>
+              <div class="meta-pills">
+                <span class="meta-pill"><span data-i18n="raw_duration_label">Suma:</span> <strong id="rawDurationText" class="mono">0:00</strong></span>
+                <span class="meta-pill accent-pill"><span data-i18n="est_duration_label">Kompilacja:</span> <strong id="estDurationText" class="mono">0:00</strong></span>
               </div>
-              <input id="lyricsScaleSlider" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
             </div>
-            <div class="control-group">
-              <div class="control-label-row">
-                <label for="lyricsOffsetSlider" data-i18n="lyrics_lbl_offset">Przesunięcie (sync)</label>
-                <span id="lyricsOffsetVal" class="value-badge">0.0s</span>
-              </div>
-              <input id="lyricsOffsetSlider" type="range" min="-1.5" max="1.5" step="0.05" value="0.0" />
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <div class="control-group">
-              <label for="lyricsLangSelect" data-i18n="lyrics_lbl_lang">Język piosenki</label>
-              <select id="lyricsLangSelect" class="select">
-                <option value="" data-i18n="lyrics_lang_auto">Auto (wykryj)</option>
-                <option value="en">English (EN)</option>
-                <option value="pl">Polski (PL)</option>
-              </select>
-            </div>
-            <div class="control-group lyrics-detect-btn-wrap">
-              <label>&nbsp;</label>
-              <button type="button" id="btnDetectLyrics" class="btn btn-secondary" data-i18n="lyrics_btn_detect">
-                ✨ Wykryj słowa z muzyki
+            <div class="clips-actions">
+              <button id="btnAutoFxPeaks" type="button" class="btn btn-sm btn-amber-soft hidden" data-i18n-title="btn_auto_fx_peaks_title" title="Automatycznie dodaj Impact FX w wykrytych momentach akcji (nie nadpisuje ręcznych FX)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                <span data-i18n="btn_auto_fx_peaks">Auto-FX w szczytach</span>
+              </button>
+              <button id="btnSortName" type="button" class="btn btn-sm btn-ghost" data-i18n-title="btn_sort_name_title" title="Sortuj po nazwie A–Z">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h10M3 12h7M3 17h4M17 4v16m0 0l-3-3m3 3l3-3"/></svg>
+                <span data-i18n="btn_sort_name">A–Z</span>
+              </button>
+              <button id="btnSortDuration" type="button" class="btn btn-sm btn-ghost" data-i18n-title="btn_sort_duration_title" title="Sortuj od najkrótszych">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                <span data-i18n="btn_sort_duration">Czas</span>
+              </button>
+              <button id="btnShuffle" type="button" class="btn btn-sm btn-ghost" data-i18n-title="btn_shuffle_title" title="Losowo przemieszaj kolejność klipów">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                <span data-i18n="btn_shuffle">Losuj</span>
+              </button>
+              <button id="btnClearClips" type="button" class="btn btn-sm btn-danger-ghost" data-i18n-title="btn_clear_clips_title" title="Usuń wszystkie klipy z listy">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m2 0v14a2 2 0 01-2 2H8a2 2 0 01-2-2V6"/></svg>
+                <span id="btnClearClipsText" data-i18n="btn_clear_clips">Wyczyść</span>
               </button>
             </div>
           </div>
 
-          <div class="control-group">
-            <div class="control-label-row">
-              <label for="lyricsTextInput" data-i18n="lyrics_lbl_text">Słowa / timestampy (opcjonalnie edytuj przed renderem)</label>
-              <button type="button" id="btnClearLyricsText" class="mini-chip" data-i18n="lyrics_btn_clear">Wyczyść</button>
+          <p class="drag-hint" id="dragHint" data-i18n-html="drag_hint_html">
+            Przeciągaj karty za uchwyt <strong>⋮⋮</strong>, aby zmienić kolejność. Kliknij miniaturę, aby otworzyć podgląd i Impact FX.
+          </p>
+
+          <!-- Scrollable Clip Cards List -->
+          <div id="clipsList" class="clips-list"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT: Inspector Panel (Scrollable Settings + Sticky Render Footer) -->
+      <aside class="panel inspector-panel">
+        <div class="inspector-scroll">
+          <!-- 1. Music & Audio (Progressive Disclosure) -->
+          <div class="inspector-section">
+            <div class="section-head">
+              <div class="section-title-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                <h3 data-i18n="music_heading">Muzyka i dźwięk</h3>
+              </div>
+              <span class="section-tag" data-i18n="music_tag">1 ciągła ścieżka</span>
             </div>
-            <textarea
-              id="lyricsTextInput"
-              class="input lyrics-textarea"
-              rows="5"
-              data-i18n-placeholder="lyrics_text_placeholder"
-              placeholder="Zostaw puste dla pełnego Auto-AI z muzyki, kliknij „Wykryj słowa”, albo wklej LRC / format:&#10;0.50-1.15 | ONE DAY&#10;1.20-1.90 | YOU'LL LEAVE"
-            ></textarea>
-          </div>
-        </div>
-      </div>
 
-      <!-- 2. Przejścia wideo -->
-      <div class="card settings-card">
-        <h2 data-i18n="transitions_heading">✨ Przejścia wideo (xfade)</h2>
+            <div id="musicDropzone" class="music-dropzone clickable" tabindex="0">
+              <div id="musicEmptyView" class="music-empty">
+                <div class="music-empty-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>
+                </div>
+                <div class="music-empty-text">
+                  <strong data-i18n="music_drop_title">Wybierz lub upuść utwór muzyczny</strong>
+                  <small data-i18n="music_drop_subtitle">MP3, WAV, M4A, FLAC — bez kopiowania pliku</small>
+                </div>
+                <button id="btnPickMusic" type="button" class="btn btn-sm btn-secondary" data-i18n="btn_pick_music">Wybierz utwór</button>
+              </div>
 
-        <div class="control-group">
-          <label for="transitionSelect" data-i18n="lbl_default_transition">Domyślny styl przejścia</label>
-          <select id="transitionSelect" class="select"></select>
-        </div>
-
-        <div class="control-group">
-          <div class="control-label-row">
-            <label for="transitionDurationSlider" data-i18n="lbl_transition_duration">Czas trwania przejścia</label>
-            <span id="transitionDurationVal" class="value-badge">0.7s</span>
-          </div>
-          <input id="transitionDurationSlider" type="range" min="0.2" max="2.0" step="0.1" value="0.7" />
-        </div>
-
-        <div class="grid-2">
-          <div class="control-group">
-            <div class="control-label-row">
-              <label for="videoFadeInSlider" data-i18n="lbl_video_fade_in">Fade-in startu filmu</label>
-              <span id="videoFadeInVal" class="value-badge">0.4s</span>
+              <div id="musicLoadedView" class="music-loaded hidden">
+                <div class="music-loaded-top">
+                  <div class="music-file-info">
+                    <strong id="musicFileName">utwor.mp3</strong>
+                    <span id="musicFileMeta" class="mono">0:00</span>
+                  </div>
+                  <div class="music-loaded-btns">
+                    <button id="btnChangeMusic" type="button" class="btn btn-sm btn-ghost" data-i18n="btn_change_music">Zmień</button>
+                    <button id="btnRemoveMusic" type="button" class="icon-btn danger" data-i18n-title="btn_remove_music_title" title="Usuń podkład">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <audio id="musicAudioPreview" controls preload="metadata"></audio>
+              </div>
             </div>
-            <input id="videoFadeInSlider" type="range" min="0" max="3" step="0.2" value="0.4" />
-          </div>
-          <div class="control-group">
-            <div class="control-label-row">
-              <label for="videoFadeOutSlider" data-i18n="lbl_video_fade_out">Fade-out końca filmu</label>
-              <span id="videoFadeOutVal" class="value-badge">0.8s</span>
+
+            <!-- Music Controls (shown ONLY when music is loaded) -->
+            <div id="musicSettingsGroup" class="sub-stack hidden">
+              <div class="control-group">
+                <div class="control-label-row">
+                  <label for="musicVolumeSlider" data-i18n="lbl_music_volume">Głośność muzyki</label>
+                  <span id="musicVolumeVal" class="value-badge mono">85%</span>
+                </div>
+                <input id="musicVolumeSlider" type="range" min="0" max="150" step="5" value="85" />
+              </div>
+
+              <div class="control-group">
+                <div class="control-label-row">
+                  <label for="musicStartInput" data-i18n="lbl_music_start">Start utworu (s)</label>
+                  <button type="button" id="btnStartAtDrop" class="drop-pill-btn" data-i18n-title="btn_start_at_drop_title" title="Wykryj najmocniejszy drop w utworze">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h3l2.5-6 4 12 2.5-6H21"/></svg>
+                    <span id="btnStartAtDropText" data-i18n="btn_start_at_drop">Start od dropu</span>
+                  </button>
+                </div>
+                <div class="grid-2">
+                  <input id="musicStartInput" type="number" class="input mono" min="0" step="0.5" value="0" />
+                  <label class="checkbox-row">
+                    <input id="loopMusicCheck" type="checkbox" checked />
+                    <span data-i18n="lbl_loop_music">Zapętl, jeśli film jest dłuższy</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="control-group">
+                  <div class="control-label-row">
+                    <label for="musicFadeInSlider" data-i18n="lbl_music_fade_in">Fade-in muzyki</label>
+                    <span id="musicFadeInVal" class="value-badge mono">1.5s</span>
+                  </div>
+                  <input id="musicFadeInSlider" type="range" min="0" max="6" step="0.5" value="1.5" />
+                </div>
+                <div class="control-group">
+                  <div class="control-label-row">
+                    <label for="musicFadeOutSlider" data-i18n="lbl_music_fade_out">Fade-out muzyki</label>
+                    <span id="musicFadeOutVal" class="value-badge mono">2.5s</span>
+                  </div>
+                  <input id="musicFadeOutSlider" type="range" min="0" max="8" step="0.5" value="2.5" />
+                </div>
+              </div>
+
+              <label class="checkbox-row">
+                <input id="smartDuckingCheck" type="checkbox" checked />
+                <span data-i18n="lbl_smart_ducking">Auto-przyciszanie muzyki</span>
+              </label>
+
+              <!-- Kinetic Lyrics (contextual inside Music block) -->
+              <div class="lyrics-subbox">
+                <div class="lyrics-toggle-row">
+                  <label class="checkbox-row">
+                    <input id="lyricsEnabledCheck" type="checkbox" />
+                    <span data-i18n="lyrics_enable_label">Kinetyczny tekst piosenki (Kinetic Lyrics)</span>
+                  </label>
+                  <span class="section-tag" data-i18n="lyrics_tag">Auto-sync AI</span>
+                </div>
+
+                <div id="lyricsOptionsWrap" class="sub-stack hidden">
+                  <div class="control-group">
+                    <label for="lyricsStyleSelect" data-i18n="lyrics_lbl_style">Styl napisów</label>
+                    <select id="lyricsStyleSelect" class="select"></select>
+                    <small id="lyricsStyleDesc" class="field-hint"></small>
+                  </div>
+
+                  <div class="control-group">
+                    <label data-i18n="lyrics_lbl_position">Pozycja na ekranie</label>
+                    <div class="segmented" id="lyricsPosGroup">
+                      <button type="button" class="seg-btn active" data-pos="upper" data-i18n="lyrics_pos_upper">Góra</button>
+                      <button type="button" class="seg-btn" data-pos="center" data-i18n="lyrics_pos_center">Środek</button>
+                      <button type="button" class="seg-btn" data-pos="lower" data-i18n="lyrics_pos_lower">Dół</button>
+                    </div>
+                  </div>
+
+                  <div class="control-group">
+                    <label data-i18n="lyrics_lbl_color">Kolor akcentu</label>
+                    <div id="lyricsColorSwatches" class="fx-color-swatches"></div>
+                  </div>
+
+                  <div class="grid-2">
+                    <div class="control-group">
+                      <div class="control-label-row">
+                        <label for="lyricsScaleSlider" data-i18n="lyrics_lbl_scale">Rozmiar tekstu</label>
+                        <span id="lyricsScaleVal" class="value-badge mono">1.0x</span>
+                      </div>
+                      <input id="lyricsScaleSlider" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+                    </div>
+                    <div class="control-group">
+                      <div class="control-label-row">
+                        <label for="lyricsOffsetSlider" data-i18n="lyrics_lbl_offset">Przesunięcie (sync)</label>
+                        <span id="lyricsOffsetVal" class="value-badge mono">0.0s</span>
+                      </div>
+                      <input id="lyricsOffsetSlider" type="range" min="-1.5" max="1.5" step="0.05" value="0.0" />
+                    </div>
+                  </div>
+
+                  <div class="grid-2">
+                    <div class="control-group">
+                      <label for="lyricsLangSelect" data-i18n="lyrics_lbl_lang">Język wokalu</label>
+                      <select id="lyricsLangSelect" class="select">
+                        <option value="" data-i18n="lyrics_lang_auto">Auto (wykryj)</option>
+                        <option value="en">English (EN)</option>
+                        <option value="pl">Polski (PL)</option>
+                      </select>
+                    </div>
+                    <div class="control-group align-end">
+                      <button type="button" id="btnDetectLyrics" class="btn btn-secondary btn-full">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+                        <span id="btnDetectLyricsText" data-i18n="lyrics_btn_detect">Wykryj słowa (AI)</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Async Whisper Progress Bar -->
+                  <div id="lyricsProgressWrap" class="inline-progress hidden">
+                    <div class="inline-progress-top">
+                      <span id="lyricsProgressStage">Rozpoznawanie...</span>
+                      <span id="lyricsProgressPct" class="mono">0%</span>
+                    </div>
+                    <div class="progress-track">
+                      <div id="lyricsProgressBar" class="progress-fill"></div>
+                    </div>
+                  </div>
+
+                  <div class="control-group">
+                    <div class="control-label-row">
+                      <label for="lyricsTextInput" data-i18n="lyrics_lbl_text">Słowa / timestampy (opcjonalnie edytuj)</label>
+                      <button type="button" id="btnClearLyricsText" class="mini-chip" data-i18n="lyrics_btn_clear">Wyczyść</button>
+                    </div>
+                    <textarea
+                      id="lyricsTextInput"
+                      class="input lyrics-textarea mono"
+                      rows="4"
+                      data-i18n-placeholder="lyrics_text_placeholder"
+                      placeholder="Zostaw puste dla Auto-AI, kliknij „Wykryj słowa”, albo wklej LRC / format:&#10;0.50-1.15 | ONE DAY&#10;1.20-1.90 | YOU'LL LEAVE"
+                    ></textarea>
+                  </div>
+                </div>
+              </div>
             </div>
-            <input id="videoFadeOutSlider" type="range" min="0" max="3" step="0.2" value="0.8" />
+
+            <!-- Original Clip Audio Volume -->
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="origVolumeSlider" data-i18n="lbl_orig_volume">Oryginalne audio klipów</label>
+                <div class="inline-quick">
+                  <button id="btnMuteOrig" type="button" class="mini-chip" data-i18n="btn_mute_orig">Wycisz</button>
+                  <button id="btnLowOrig" type="button" class="mini-chip">25%</button>
+                  <button id="btnFullOrig" type="button" class="mini-chip">100%</button>
+                  <span id="origVolumeVal" class="value-badge mono">25%</span>
+                </div>
+              </div>
+              <input id="origVolumeSlider" type="range" min="0" max="150" step="5" value="25" />
+              <label class="checkbox-row checkbox-compact">
+                <input id="normalizeClipAudioCheck" type="checkbox" checked />
+                <span data-i18n="lbl_normalize_clip_audio">Wyrównaj głośność klipów</span>
+              </label>
+            </div>
+
+            <!-- Impact SFX Volume (shown ONLY when >= 1 clip has Impact FX) -->
+            <div id="sfxVolumeGroup" class="control-group hidden">
+              <div class="control-label-row">
+                <label for="sfxVolumeSlider" data-i18n="lbl_sfx_volume">Głośność efektów SFX</label>
+                <span id="sfxVolumeVal" class="value-badge mono">100%</span>
+              </div>
+              <input id="sfxVolumeSlider" type="range" min="0" max="150" step="5" value="100" />
+            </div>
+          </div>
+
+          <!-- 2. Video Transitions -->
+          <div class="inspector-section">
+            <div class="section-head">
+              <div class="section-title-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/><path d="M9 12h6"/></svg>
+                <h3 data-i18n="transitions_heading">Przejścia wideo</h3>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <label for="transitionSelect" data-i18n="lbl_default_transition">Domyślny styl przejścia</label>
+              <select id="transitionSelect" class="select"></select>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="transitionDurationSlider" data-i18n="lbl_transition_duration">Czas przejścia</label>
+                <span id="transitionDurationVal" class="value-badge mono">0.7s</span>
+              </div>
+              <input id="transitionDurationSlider" type="range" min="0.2" max="2.0" step="0.1" value="0.7" />
+            </div>
+
+            <div id="transitionWhooshWrap" class="control-group">
+              <label class="checkbox-row">
+                <input id="transitionWhooshCheck" type="checkbox" />
+                <span data-i18n="lbl_transition_whoosh">Dźwięk przejść (Whoosh)</span>
+              </label>
+            </div>
+
+            <div id="beatSyncWrap" class="control-group hidden">
+              <label class="checkbox-row">
+                <input id="beatSyncCheck" type="checkbox" />
+                <span data-i18n="lbl_beat_sync">Cięcia w rytm muzyki</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 3. Format & Aspect Ratio -->
+          <div class="inspector-section">
+            <div class="section-head">
+              <div class="section-title-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 9h8v6H8z"/></svg>
+                <h3 data-i18n="format_heading">Format obrazu</h3>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <label for="resolutionSelect" data-i18n="lbl_resolution">Rozdzielczość i proporcje</label>
+              <select id="resolutionSelect" class="select">
+                <option value="16:9_1080" selected data-i18n="res_16_9_1080">16:9 — Full HD (1920×1080, YouTube)</option>
+                <option value="16:9_720" data-i18n="res_16_9_720">16:9 — HD (1280×720, szybciej)</option>
+                <option value="9:16_1080" data-i18n="res_9_16_1080">9:16 — Pionowy Full HD (1080×1920, Reels / Shorts / TikTok)</option>
+                <option value="9:16_720" data-i18n="res_9_16_720">9:16 — Pionowy HD (720×1280, szybciej)</option>
+                <option value="1:1_1080" data-i18n="res_1_1_1080">1:1 — Kwadrat (1080×1080)</option>
+                <option value="auto" data-i18n="res_auto">Jak pierwszy klip (Auto)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <label data-i18n="lbl_fit_mode">Dopasowanie proporcji</label>
+              <div class="segmented segmented-grid-2" id="fitModeGroup">
+                <button type="button" class="seg-btn active" data-fit="blur" data-i18n="fit_blur">Rozmyte tło</button>
+                <button type="button" class="seg-btn" data-fit="crop" data-i18n="fit_crop">Wypełnij</button>
+                <button type="button" class="seg-btn" data-fit="pad" data-i18n="fit_pad">Czarne pasy</button>
+                <button type="button" class="seg-btn" data-fit="smart_follow" data-i18n="fit_smart_follow">Śledź akcję</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Advanced Technical Options (collapsed by default) -->
+          <div class="inspector-section">
+            <details class="advanced-details" id="advancedDetails">
+              <summary class="advanced-summary">
+                <div class="section-title-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+                  <span data-i18n="advanced_heading">Zaawansowane</span>
+                </div>
+                <span class="advanced-hint" data-i18n="advanced_hint">FPS, jakość, fade, nazwa pliku</span>
+              </summary>
+
+              <div class="advanced-body">
+                <div class="grid-2">
+                  <div class="control-group">
+                    <label for="fpsSelect" data-i18n="lbl_fps">Klatkaż (FPS)</label>
+                    <select id="fpsSelect" class="select">
+                      <option value="24" data-i18n="fps_24">24 fps (kinowy)</option>
+                      <option value="30" selected data-i18n="fps_30">30 fps (standard)</option>
+                      <option value="60" data-i18n="fps_60">60 fps (płynny)</option>
+                    </select>
+                  </div>
+                  <div class="control-group">
+                    <label for="qualitySelect" data-i18n="lbl_quality">Jakość / Szybkość</label>
+                    <select id="qualitySelect" class="select">
+                      <option value="fast" data-i18n="quality_fast">Szybki (CRF 23)</option>
+                      <option value="balanced" selected data-i18n="quality_balanced">Zbalansowany (CRF 20)</option>
+                      <option value="high" data-i18n="quality_high">Wysoka (CRF 17)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="grid-2">
+                  <div class="control-group">
+                    <div class="control-label-row">
+                      <label for="videoFadeInSlider" data-i18n="lbl_video_fade_in">Fade-in obrazu</label>
+                      <span id="videoFadeInVal" class="value-badge mono">0.4s</span>
+                    </div>
+                    <input id="videoFadeInSlider" type="range" min="0" max="3" step="0.2" value="0.4" />
+                  </div>
+                  <div class="control-group">
+                    <div class="control-label-row">
+                      <label for="videoFadeOutSlider" data-i18n="lbl_video_fade_out">Fade-out obrazu</label>
+                      <span id="videoFadeOutVal" class="value-badge mono">0.8s</span>
+                    </div>
+                    <input id="videoFadeOutSlider" type="range" min="0" max="3" step="0.2" value="0.8" />
+                  </div>
+                </div>
+
+                <div class="control-group">
+                  <label for="outputNameInput" data-i18n="lbl_output_name">Nazwa pliku wynikowego</label>
+                  <input id="outputNameInput" type="text" class="input" data-i18n-placeholder="output_name_placeholder" placeholder="kompilacja_automatyczna.mp4" />
+                </div>
+              </div>
+            </details>
           </div>
         </div>
-      </div>
 
-      <!-- 3. Format obrazu i eksport -->
-      <div class="card settings-card">
-        <h2 data-i18n="format_heading">📐 Format obrazu i eksport</h2>
+        <!-- Sticky Export / Render Footer -->
+        <div class="inspector-footer">
+          <div class="footer-meta-line">
+            <span id="footerSummaryText" class="mono">Brak klipów w kolejce</span>
+            <span id="footerEncoderLabel" class="encoder-mini mono">CPU</span>
+          </div>
 
-        <div class="control-group">
-          <label for="resolutionSelect" data-i18n="lbl_resolution">Rozdzielczość i proporcje</label>
-          <select id="resolutionSelect" class="select">
-            <option value="16:9_1080" selected data-i18n="res_16_9_1080">16:9 — Full HD (1920×1080, YouTube)</option>
-            <option value="16:9_720" data-i18n="res_16_9_720">16:9 — HD (1280×720, szybciej)</option>
-            <option value="9:16_1080" data-i18n="res_9_16_1080">9:16 — Pionowy Full HD (1080×1920, Reels / Shorts / TikTok)</option>
-            <option value="9:16_720" data-i18n="res_9_16_720">9:16 — Pionowy HD (720×1280, szybciej)</option>
-            <option value="1:1_1080" data-i18n="res_1_1_1080">1:1 — Kwadrat (1080×1080)</option>
-            <option value="auto" data-i18n="res_auto">Jak pierwszy klip (Auto)</option>
-          </select>
+          <button id="btnRender" type="button" class="btn btn-export-main" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 3l14 9-14 9V3z"/></svg>
+            <span id="btnRenderText" data-i18n="btn_render_empty">Dodaj klipy, aby rozpocząć</span>
+          </button>
+
+          <div id="renderProgressBox" class="render-progress hidden">
+            <div class="render-progress-top">
+              <span id="renderStageText" data-i18n="render_stage_preparing">Przygotowywanie...</span>
+              <strong id="renderPctText" class="mono">0%</strong>
+            </div>
+            <div class="progress-track progress-track-lg">
+              <div id="renderProgressBar" class="progress-fill progress-animated"></div>
+            </div>
+            <div class="render-progress-bottom">
+              <span id="renderTimeText" class="mono">0s</span>
+              <button id="btnCancelRender" type="button" class="btn btn-sm btn-danger-ghost" data-i18n="btn_cancel">Anuluj</button>
+            </div>
+          </div>
+
+          <div id="renderErrorBox" class="error-box hidden"></div>
         </div>
+      </aside>
+    </main>
+  </div>
 
-        <div class="control-group">
-          <label data-i18n="lbl_fit_mode">Dopasowanie klipów o innych proporcjach</label>
-          <div class="segmented" id="fitModeGroup">
-            <button type="button" class="seg-btn active" data-fit="blur" data-i18n="fit_blur">Rozmyte tło</button>
-            <button type="button" class="seg-btn" data-fit="crop" data-i18n="fit_crop">Wypełnij (Crop)</button>
-            <button type="button" class="seg-btn" data-fit="pad" data-i18n="fit_pad">Czarne pasy</button>
-          </div>
-        </div>
+  <!-- Global Drag & Drop Overlay -->
+  <div class="drag-overlay hidden" id="dragOverlay">
+    <div class="drag-overlay-box">
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2">
+        <path d="M24 32V12M16 20l8-8 8 8"/>
+        <rect x="8" y="32" width="32" height="8" rx="3"/>
+      </svg>
+      <h2 data-i18n="drag_title">Upuść pliki wideo lub muzykę</h2>
+      <p data-i18n="drag_desc">Wideo (MP4, MOV, MKV, WEBM) doda klipy • Audio (MP3, WAV, M4A) ustawi podkład</p>
+    </div>
+  </div>
 
-        <div class="grid-2">
-          <div class="control-group">
-            <label for="fpsSelect" data-i18n="lbl_fps">Klatkaż (FPS)</label>
-            <select id="fpsSelect" class="select">
-              <option value="24" data-i18n="fps_24">24 fps (kinowy)</option>
-              <option value="30" selected data-i18n="fps_30">30 fps (standard)</option>
-              <option value="60" data-i18n="fps_60">60 fps (płynny)</option>
-            </select>
-          </div>
-          <div class="control-group">
-            <label for="qualitySelect" data-i18n="lbl_quality">Jakość / Szybkość</label>
-            <select id="qualitySelect" class="select">
-              <option value="fast" data-i18n="quality_fast">Szybki (CRF 23)</option>
-              <option value="balanced" selected data-i18n="quality_balanced">Zbalansowany (CRF 20)</option>
-              <option value="high" data-i18n="quality_high">Wysoka jakość (CRF 17)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="control-group">
-          <label for="outputNameInput" data-i18n="lbl_output_name">Nazwa pliku wynikowego (opcjonalnie)</label>
-          <input id="outputNameInput" type="text" class="input" data-i18n-placeholder="output_name_placeholder" placeholder="kompilacja_automatyczna.mp4" />
-        </div>
-
-        <!-- Przycisk startu renderowania -->
-        <button id="btnRender" class="btn btn-primary btn-render" disabled>
-          🚀 Generuj kompilację
-        </button>
-
-        <!-- Postęp renderowania -->
-        <div id="renderProgressBox" class="render-progress hidden">
-          <div class="render-progress-top">
-            <span id="renderStageText" data-i18n="render_preparing">Przygotowywanie...</span>
-            <strong id="renderPctText">0%</strong>
-          </div>
-          <div class="progress-track progress-track-lg">
-            <div id="renderProgressBar" class="progress-fill progress-animated"></div>
-          </div>
-          <div class="render-progress-bottom">
-            <span id="renderTimeText">0s</span>
-            <button id="btnCancelRender" type="button" class="btn btn-sm btn-danger-ghost" data-i18n="btn_cancel">✕ Anuluj</button>
-          </div>
-        </div>
-
-        <div id="renderErrorBox" class="error-box hidden"></div>
-      </div>
-    </aside>
-  </main>
-
-  <!-- Modal podglądu wideo i edytora efektów Impact FX -->
+  <!-- Modal: Clip Preview & Impact FX Studio -->
   <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="modalBackdrop"></div>
     <div id="modalContent" class="modal-content">
       <div class="modal-header">
         <div>
           <h3 id="modalTitle" data-i18n="modal_default_title">Podgląd klipu</h3>
-          <span id="modalSubtitle" class="modal-subtitle"></span>
+          <span id="modalSubtitle" class="modal-subtitle mono"></span>
         </div>
-        <button id="btnCloseModal" class="btn btn-sm btn-ghost" data-i18n="btn_close">✕ Zamknij</button>
+        <button id="btnCloseModal" type="button" class="icon-btn" data-i18n-title="btn_close" title="Zamknij">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
 
       <div id="modalBodyGrid" class="modal-body-grid">
-        <!-- Lewa kolumna: wideo, celownik (X, Y), stepping klatek, oś markerów -->
         <div class="modal-video-col">
           <div class="modal-video-wrap" id="modalVideoWrap">
             <video id="modalVideo" controls playsinline></video>
-            <div id="fxTargetOverlay" class="fx-target-overlay hidden" title="Kliknij w punkt uderzenia (np. piłkę)">
+            <div id="fxTargetOverlay" class="fx-target-overlay hidden">
               <div id="fxReticle" class="fx-reticle"></div>
             </div>
           </div>
 
           <div id="fxTransportBar" class="fx-transport-bar hidden">
             <div class="fx-step-btns">
-              <button type="button" class="btn btn-sm btn-ghost" id="btnStepBackBig">-0.5s</button>
-              <button type="button" class="btn btn-sm btn-secondary" id="btnStepBackFrame" data-i18n="fx_step_prev">◀ -1 kl.</button>
-              <button type="button" class="btn btn-sm btn-secondary" id="btnStepPlayPause">⏯</button>
-              <button type="button" class="btn btn-sm btn-secondary" id="btnStepFwdFrame" data-i18n="fx_step_next">+1 kl. ▶</button>
-              <button type="button" class="btn btn-sm btn-ghost" id="btnStepFwdBig">+0.5s</button>
+              <button type="button" class="btn btn-sm btn-ghost mono" id="btnStepBackBig">-0.5s</button>
+              <button type="button" class="btn btn-sm btn-secondary mono" id="btnStepBackFrame" data-i18n="fx_step_prev">-1 kl.</button>
+              <button type="button" class="icon-btn play-mini-btn" id="btnStepPlayPause">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              </button>
+              <button type="button" class="btn btn-sm btn-secondary mono" id="btnStepFwdFrame" data-i18n="fx_step_next">+1 kl.</button>
+              <button type="button" class="btn btn-sm btn-ghost mono" id="btnStepFwdBig">+0.5s</button>
             </div>
-            <span id="fxCurrentTimeBadge" class="fx-time-badge">0.00s / 0.00s</span>
+            <span id="fxCurrentTimeBadge" class="fx-time-badge mono">0.00s / 0.00s</span>
           </div>
 
           <div id="fxTimelineWrap" class="fx-timeline-wrap hidden">
@@ -462,37 +647,37 @@
             </div>
           </div>
 
+          <!-- Unified Preview Switcher (clicking FX Preview auto-renders when FX changed) -->
           <div id="fxPreviewBar" class="fx-preview-bar hidden">
-            <div class="fx-mode-toggle">
+            <div class="segmented segmented-full">
               <button type="button" id="btnFxViewOrig" class="seg-btn active" data-i18n="fx_view_orig">Oryginał (ustaw klatkę)</button>
-              <button type="button" id="btnFxViewRendered" class="seg-btn" disabled data-i18n="fx_view_rendered">⚡ Podgląd z FX</button>
+              <button type="button" id="btnFxViewRendered" class="seg-btn" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                <span id="btnFxViewRenderedText" data-i18n="fx_view_rendered">Podgląd z FX</span>
+              </button>
             </div>
-            <button type="button" id="btnRenderFxPreview" class="btn btn-sm btn-primary" data-i18n="fx_btn_render_preview">
-              🎬 Podgląd z efektami
-            </button>
           </div>
         </div>
 
-        <!-- Prawa kolumna: panel dodawania i lista efektów na klipie -->
         <div id="fxEditorPanel" class="fx-editor-panel hidden">
           <div class="fx-panel-header">
-            <h4 data-i18n="fx_panel_title">⚡ Efekty uderzenia (Impact FX)</h4>
-            <span class="fx-point-pill" id="fxPointCoords">X: 50% • Y: 50%</span>
+            <h4 data-i18n="fx_panel_title">Efekty uderzenia (Impact FX)</h4>
+            <span class="fx-point-pill mono" id="fxPointCoords">X: 50% • Y: 50%</span>
           </div>
           <p class="fx-hint" id="fxPointHint" data-i18n="fx_point_hint">
-            Zatrzymaj na klatce uderzenia i kliknij kadr wideo (np. piłkę), aby ustawić środek efektu.
+            Zatrzymaj na klatce akcji i kliknij kadr wideo, aby wskazać punkt uderzenia.
           </p>
 
           <div class="control-group">
             <label for="fxTypeSelect" data-i18n="fx_lbl_type">Styl efektu</label>
             <select id="fxTypeSelect" class="select"></select>
-            <small id="fxTypeDesc" class="fx-type-desc"></small>
+            <small id="fxTypeDesc" class="field-hint"></small>
           </div>
 
           <div class="control-group" id="fxColorGroup">
             <div class="control-label-row">
               <label data-i18n="fx_lbl_color">Kolor rozbłysku / fali</label>
-              <button type="button" id="btnFxCenterPoint" class="mini-chip" data-i18n="fx_btn_center">⌖ Wyśrodkuj</button>
+              <button type="button" id="btnFxCenterPoint" class="mini-chip" data-i18n="fx_btn_center">Wyśrodkuj</button>
             </div>
             <div id="fxColorSwatches" class="fx-color-swatches"></div>
           </div>
@@ -501,14 +686,14 @@
             <div class="control-group">
               <div class="control-label-row">
                 <label for="fxIntensitySlider" data-i18n="fx_lbl_intensity">Siła efektu</label>
-                <span id="fxIntensityVal" class="value-badge">1.0x</span>
+                <span id="fxIntensityVal" class="value-badge mono">1.0x</span>
               </div>
               <input id="fxIntensitySlider" type="range" min="0.4" max="1.5" step="0.1" value="1.0" />
             </div>
             <div class="control-group">
               <div class="control-label-row">
                 <label for="fxDurationSlider" data-i18n="fx_lbl_duration">Czas trwania</label>
-                <span id="fxDurationVal" class="value-badge">0.55s</span>
+                <span id="fxDurationVal" class="value-badge mono">0.55s</span>
               </div>
               <input id="fxDurationSlider" type="range" min="0.2" max="1.5" step="0.05" value="0.55" />
             </div>
@@ -518,18 +703,21 @@
             <label for="fxSfxSelect" data-i18n="fx_lbl_sfx">Dźwięk uderzenia (SFX)</label>
             <div class="fx-sfx-row">
               <select id="fxSfxSelect" class="select"></select>
-              <button type="button" id="btnTestSfx" class="btn btn-sm btn-secondary" data-i18n-title="fx_test_sfx_title" title="Odsłuchaj wybrany dźwięk SFX">🔊</button>
+              <button type="button" id="btnTestSfx" class="icon-btn" data-i18n-title="fx_test_sfx_title" title="Odsłuchaj wybrany dźwięk SFX">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/></svg>
+              </button>
             </div>
           </div>
 
-          <button type="button" id="btnAddEffect" class="btn btn-primary fx-add-btn">
-            ⚡ Dodaj efekt na 0.00s
+          <button type="button" id="btnAddEffect" class="btn btn-primary btn-full">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <span id="btnAddEffectText">Dodaj efekt na 0.00s</span>
           </button>
 
           <div class="fx-list-section">
             <div class="fx-list-header">
               <span data-i18n="fx_list_heading">Efekty na tym klipie</span>
-              <span id="fxListCount" class="count-pill">0</span>
+              <span id="fxListCount" class="count-badge">0</span>
             </div>
             <div id="fxListItems" class="fx-list-items"></div>
           </div>
@@ -538,8 +726,31 @@
     </div>
   </div>
 
-  <!-- Kontener powiadomień toast -->
-  <div id="toastContainer" class="toast-container"></div>
+  <!-- Modal: Rendered Outputs History -->
+  <div id="outputsModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="outputsBackdrop"></div>
+    <div class="modal-content modal-history">
+      <div class="modal-header">
+        <div class="modal-title-inline">
+          <h3 data-i18n="outputs_heading">Wygenerowane kompilacje</h3>
+          <span id="outputsModalCountBadge" class="count-badge">0</span>
+        </div>
+        <div class="modal-header-actions">
+          <button id="btnRefreshOutputs" type="button" class="btn btn-sm btn-ghost">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+            <span data-i18n="btn_refresh">Odśwież</span>
+          </button>
+          <button id="btnCloseOutputs" type="button" class="icon-btn" data-i18n-title="btn_close" title="Zamknij">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="outputsList" class="outputs-list"></div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toastContainer" class="toast-stack"></div>
 
   <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>

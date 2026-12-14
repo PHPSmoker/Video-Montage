@@ -1,11 +1,13 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "montage_studio_lang";
+  const STORAGE_KEY = "studio_lang";
+  const LEGACY_STORAGE_KEY = "montage_studio_lang";
 
   const TRANSITION_LABELS = {
     pl: {
       groups: {
+        Autorskie: "Autorskie",
         Automatyczne: "Automatyczne",
         Podstawowe: "Podstawowe",
         Przesunięcia: "Przesunięcia",
@@ -14,6 +16,9 @@
         Efektowne: "Efektowne",
       },
       items: {
+        luma_dissolve: "Przenikanie światłem (Luma Dissolve)",
+        shutter_breath: "Oddech migawki (Shutter Breath)",
+        inertia_whip: "Bezwładny przesuw (Inertia Whip)",
         random: "Losowe przejścia (mix płynnych)",
         none: "Brak (ostre cięcie)",
         fade: "Przenikanie (Fade)",
@@ -51,6 +56,7 @@
     },
     en: {
       groups: {
+        Autorskie: "Organic",
         Automatyczne: "Automatic",
         Podstawowe: "Basic",
         Przesunięcia: "Slides",
@@ -59,6 +65,9 @@
         Efektowne: "Stylized",
       },
       items: {
+        luma_dissolve: "Luma Dissolve",
+        shutter_breath: "Shutter Breath",
+        inertia_whip: "Inertia Whip",
         random: "Random transitions (smooth mix)",
         none: "None (hard cut)",
         fade: "Crossfade (Fade)",
@@ -98,116 +107,148 @@
 
   const DICT = {
     pl: {
-      page_title: "Montaż Kompilacji — FFmpeg Studio",
-      app_title: "Montaż Kompilacji",
-      app_subtitle: "Masowe łączenie klipów z przejściami i ciągłym podkładem muzycznym",
+      page_title: "Video Montage Studio — Kompilacje wideo",
       ffmpeg_checking: "Sprawdzanie FFmpeg...",
       ffmpeg_ready: "FFmpeg gotowy",
       ffmpeg_missing: "Brak FFmpeg!",
+      ffmpeg_offline: "Brak połączenia",
       ffmpeg_path_label: "Ścieżka",
-      btn_open_output: "📁 Folder output",
+      encoder_tooltip: "Aktywny enkoder wideo: {name}",
+
+      btn_add_files: "Dodaj filmy",
+      btn_add_files_title: "Wybierz pliki wideo z dysku (zero-copy)",
+      btn_add_folder: "Dodaj folder",
+      btn_add_folder_title: "Wczytaj wszystkie filmy z folderu (zero-copy)",
+      btn_load_handoff: "Wczytaj ostatnie cięcia ({n})",
+      btn_load_handoff_title: "Wczytaj klipy wyeksportowane z EventCut Studio wraz z wykrytymi momentami akcji",
+      btn_auto_fx_peaks: "Auto-FX w szczytach",
+      btn_auto_fx_peaks_title: "Automatycznie dodaj Impact FX w wykrytych momentach akcji (nie nadpisuje ręcznych FX)",
+      btn_history: "Historia",
+      btn_history_title: "Wygenerowane kompilacje (output/)",
+      btn_save_project: "Zapisz",
+      btn_save_project_title: "Zapisz projekt (.ecmix)",
+      btn_open_project: "Otwórz",
+      btn_open_project_title: "Otwórz projekt (.ecmix)",
+      btn_open_output: "Folder output",
       btn_open_output_title: "Otwórz folder output w Eksploratorze",
 
-      drop_title: "Przeciągnij i upuść przycięte filmy tutaj",
-      drop_subtitle: "albo kliknij, aby wybrać wiele plików naraz (MP4, MOV, MKV, WEBM, AVI)",
-      btn_pick_videos: "Wybierz pliki",
-      upload_label_default: "Przesyłanie klipów...",
-      upload_sending: "Przesyłanie {n} plików...",
-      upload_analyzing: "Analizowanie klipów i generowanie miniatur...",
-
-      folder_label: "Lub wczytaj cały folder z dysku (bez kopiowania):",
-      folder_placeholder: "np. D:\\filmy\\przyciete",
-      btn_browse_folder: "📂 Przeglądaj",
-      btn_browse_folder_title: "Wybierz folder w oknie systemowym",
+      hero_title: "Łącz klipy w płynne kompilacje",
+      hero_subtitle_html:
+        "Wybierz przycięte nagrania, dodaj przejścia, efekty <strong>Impact FX</strong>, napisy i ciągłą muzykę — 100% lokalnie bez kopiowania plików źródłowych.",
+      hero_btn_files: "Wybierz filmy z dysku",
+      hero_btn_folder: "Wybierz cały folder",
+      hero_drop_note: "lub przeciągnij i upuść pliki wideo / audio bezpośrednio w to okno",
+      hero_feat_zerocopy: "Zero-copy import z dysku",
+      hero_feat_transitions: "30+ płynnych przejść xfade",
+      hero_feat_fx: "Impact FX, SFX i Kinetic Lyrics",
+      hero_manual_folder: "Wklej ścieżkę folderu ręcznie",
+      folder_placeholder: "np. D:\\filmy\\Przyciete",
       checkbox_subfolders: "Podfoldery",
       checkbox_subfolders_title: "Uwzględnij również podfoldery",
       btn_import_folder: "Wczytaj",
       btn_importing_folder: "Wczytywanie...",
 
+      drag_title: "Upuść pliki wideo lub muzykę",
+      drag_desc: "Wideo (MP4, MOV, MKV, WEBM) doda klipy • Audio (MP3, WAV, M4A) ustawi podkład",
+      upload_label_default: "Wczytywanie klipów...",
+      upload_sending: "Przesyłanie {n} plików...",
+      upload_analyzing: "Analizowanie metadanych klipów...",
+
       clips_heading: "Kolejność klipów",
-      raw_duration_label: "Suma klipów:",
-      est_duration_label: "Szacowana kompilacja:",
+      raw_duration_label: "Suma:",
+      est_duration_label: "Kompilacja:",
       btn_sort_name: "A–Z",
       btn_sort_name_title: "Sortuj po nazwie A–Z",
-      btn_sort_duration: "⏱ Czas",
+      btn_sort_duration: "Czas",
       btn_sort_duration_title: "Sortuj od najkrótszych",
-      btn_shuffle: "🎲 Losuj",
+      btn_shuffle: "Losuj",
       btn_shuffle_title: "Losowo przemieszaj kolejność klipów",
-      btn_clear_clips: "🗑 Wyczyść",
+      btn_clear_clips: "Wyczyść",
+      btn_clear_clips_confirm: "Potwierdź?",
       btn_clear_clips_title: "Usuń wszystkie klipy z listy",
       drag_hint_html:
-        "Przeciągaj karty za uchwyt <strong>⋮⋮</strong>, aby zmienić kolejność. Kliknij miniaturę, aby zobaczyć podgląd klipu.",
-      empty_clips_title: "Lista klipów jest pusta",
-      empty_clips_subtitle: "Wrzuć przycięte filmiki metodą Drag & Drop albo wczytaj folder z dysku.",
+        "Przeciągaj karty za uchwyt <strong>⋮⋮</strong>, aby zmienić kolejność. Kliknij miniaturę, aby otworzyć podgląd i Impact FX.",
 
       clip_drag_title: "Przeciągnij, aby zmienić kolejność",
-      clip_preview_title: "Kliknij, aby odtworzyć podgląd klipu",
-      clip_has_audio: "🔊 audio",
-      clip_no_audio: "🔇 bez audio",
-      clip_trans_title: "Opcjonalne inne przejście przed tym klipem",
+      clip_preview_title: "Kliknij, aby otworzyć podgląd i efekty FX",
+      clip_has_audio: "audio",
+      clip_no_audio: "bez audio",
+      clip_trans_title: "Opcjonalne przejście przed tym klipem",
       clip_trans_global: "Przejście: globalne",
       clip_move_up: "Przesuń w górę",
       clip_move_down: "Przesuń w dół",
       clip_remove: "Usuń z listy",
 
-      result_heading: "✅ Gotowa kompilacja",
-      btn_download_mp4: "⬇ Pobierz MP4",
-      btn_show_in_folder: "📁 Pokaż w folderze",
+      result_heading: "Gotowa kompilacja",
+      btn_download_mp4: "Pobierz MP4",
+      btn_show_in_folder: "Pokaż w folderze",
+      btn_dismiss: "Ukryj",
 
-      outputs_heading: "📁 Wygenerowane kompilacje",
-      btn_refresh: "↻ Odśwież",
+      outputs_heading: "Wygenerowane kompilacje",
+      btn_refresh: "Odśwież",
       outputs_empty_html:
-        "Tutaj pojawią się Twoje zmontowane kompilacje (folder <code>output/</code>).",
-      btn_preview: "▶ Podgląd",
+        "Brak wyrenderowanych plików w folderze <code>output/</code>.",
+      btn_preview: "Podgląd",
       btn_download_title: "Pobierz MP4",
       btn_delete_output_title: "Usuń plik wynikowy",
+      btn_delete_confirm: "Usuń?",
 
-      music_heading: "🎵 Podkład muzyczny i dźwięk",
+      music_heading: "Muzyka i dźwięk",
       music_tag: "1 ciągła ścieżka",
-      music_drop_title: "Wrzuć utwór muzyczny (MP3, WAV, M4A...)",
-      music_drop_subtitle: "Zagra jako jeden długi, płynny podkład przez całą kompilację",
+      music_drop_title: "Wybierz lub upuść utwór muzyczny",
+      music_drop_subtitle: "MP3, WAV, M4A, FLAC — bez kopiowania pliku",
+      btn_pick_music: "Wybierz utwór",
       btn_change_music: "Zmień",
       btn_remove_music_title: "Usuń podkład",
-      lbl_music_volume: "Głośność podkładu muzycznego",
-      lbl_orig_volume: "Głośność oryginalnego audio klipów",
-      lbl_sfx_volume: "Głośność dźwięków efektów (SFX)",
-      btn_mute_orig: "🔇 Wycisz",
-      lbl_music_start: "Start utworu (sek.)",
-      lbl_loop_music: "Zapętl muzykę, jeśli film jest dłuższy",
+      lbl_music_volume: "Głośność muzyki",
+      lbl_orig_volume: "Oryginalne audio klipów",
+      lbl_sfx_volume: "Głośność efektów SFX",
+      btn_mute_orig: "Wycisz",
+      lbl_music_start: "Start utworu (s)",
+      btn_start_at_drop: "Start od dropu",
+      btn_start_at_drop_loading: "Analiza...",
+      btn_start_at_drop_title: "Wykryj najmocniejszy drop w utworze (kolejne kliknięcia przełączają top dropy)",
+      lbl_loop_music: "Zapętl, jeśli film jest dłuższy",
       lbl_music_fade_in: "Fade-in muzyki",
       lbl_music_fade_out: "Fade-out muzyki",
+      lbl_smart_ducking: "Auto-przyciszanie muzyki",
+      lbl_normalize_clip_audio: "Wyrównaj głośność klipów",
 
-      lyrics_heading: "🎤 Tekst piosenki (Kinetic Lyrics)",
+      lyrics_enable_label: "Kinetyczny tekst piosenki (Kinetic Lyrics)",
       lyrics_tag: "Auto-sync AI",
-      lyrics_enable_label: "Wyświetlaj kinetyczny tekst piosenki na wideo",
       lyrics_lbl_style: "Styl napisów",
       lyrics_lbl_position: "Pozycja na ekranie",
-      lyrics_pos_upper: "Góra-środek",
+      lyrics_pos_upper: "Góra",
       lyrics_pos_center: "Środek",
-      lyrics_pos_lower: "Dół-środek",
-      lyrics_lbl_color: "Kolor akcentu / poświaty",
+      lyrics_pos_lower: "Dół",
+      lyrics_lbl_color: "Kolor akcentu",
       lyrics_lbl_scale: "Rozmiar tekstu",
       lyrics_lbl_offset: "Przesunięcie (sync)",
-      lyrics_lbl_lang: "Język piosenki",
+      lyrics_lbl_lang: "Język wokalu",
       lyrics_lang_auto: "Auto (wykryj)",
-      lyrics_btn_detect: "✨ Wykryj słowa z muzyki",
-      lyrics_btn_detecting: "⏳ Rozpoznaję wokal...",
-      lyrics_lbl_text: "Słowa / timestampy (opcjonalnie edytuj przed renderem)",
+      lyrics_btn_detect: "Wykryj słowa (AI)",
+      lyrics_btn_detecting: "Rozpoznawanie...",
+      lyrics_lbl_text: "Słowa / timestampy (opcjonalnie edytuj)",
       lyrics_btn_clear: "Wyczyść",
       lyrics_text_placeholder:
-        "Zostaw puste dla pełnego Auto-AI z muzyki, kliknij „Wykryj słowa”, albo wklej LRC / format:\n0.50-1.15 | ONE DAY\n1.20-1.90 | YOU'LL LEAVE",
-      toast_lyrics_need_music: "Dodaj najpierw podkład muzyczny (MP3/WAV), aby wykryć tekst.",
-      toast_lyrics_detected: "Wykryto {n} słów ({lang})! Możesz je poprawić przed renderem.",
-      toast_lyrics_empty: "Nie wykryto wokalu w wybranym fragmencie utworu (spróbuj innego startu muzyki).",
+        "Zostaw puste dla Auto-AI, kliknij „Wykryj słowa”, albo wklej LRC / format:\n0.50-1.15 | ONE DAY\n1.20-1.90 | YOU'LL LEAVE",
+      lyrics_stage_cache: "Sprawdzanie pamięci podręcznej...",
+      lyrics_stage_extract: "Wyodrębnianie pasma wokalu...",
+      lyrics_stage_model: "Ładowanie modelu Whisper AI...",
+      lyrics_stage_transcribe: "Rozpoznawanie słów (Whisper AI)...",
+      lyrics_stage_done: "Gotowe!",
+      toast_lyrics_need_music: "Dodaj najpierw podkład muzyczny, aby wykryć tekst.",
+      toast_lyrics_detected: "Wykryto {n} słów ({lang}). Możesz je edytować przed renderem.",
+      toast_lyrics_empty: "Nie wykryto wokalu w wybranym fragmencie utworu.",
       toast_lyrics_err: "Błąd wykrywania tekstu: {err}",
 
-      transitions_heading: "✨ Przejścia wideo (xfade)",
+      transitions_heading: "Przejścia wideo",
       lbl_default_transition: "Domyślny styl przejścia",
-      lbl_transition_duration: "Czas trwania przejścia",
-      lbl_video_fade_in: "Fade-in startu filmu",
-      lbl_video_fade_out: "Fade-out końca filmu",
+      lbl_transition_duration: "Czas przejścia",
+      lbl_transition_whoosh: "Dźwięk przejść (Whoosh)",
+      lbl_beat_sync: "Cięcia w rytm muzyki",
 
-      format_heading: "📐 Format obrazu i eksport",
+      format_heading: "Format obrazu",
       lbl_resolution: "Rozdzielczość i proporcje",
       res_16_9_1080: "16:9 — Full HD (1920×1080, YouTube)",
       res_16_9_720: "16:9 — HD (1280×720, szybciej)",
@@ -215,10 +256,14 @@
       res_9_16_720: "9:16 — Pionowy HD (720×1280, szybciej)",
       res_1_1_1080: "1:1 — Kwadrat (1080×1080)",
       res_auto: "Jak pierwszy klip (Auto)",
-      lbl_fit_mode: "Dopasowanie klipów o innych proporcjach",
+      lbl_fit_mode: "Dopasowanie proporcji",
       fit_blur: "Rozmyte tło",
-      fit_crop: "Wypełnij (Crop)",
+      fit_crop: "Wypełnij",
       fit_pad: "Czarne pasy",
+      fit_smart_follow: "Śledź akcję",
+
+      advanced_heading: "Zaawansowane",
+      advanced_hint: "FPS, jakość, fade, nazwa pliku",
       lbl_fps: "Klatkaż (FPS)",
       fps_24: "24 fps (kinowy)",
       fps_30: "30 fps (standard)",
@@ -226,80 +271,103 @@
       lbl_quality: "Jakość / Szybkość",
       quality_fast: "Szybki (CRF 23)",
       quality_balanced: "Zbalansowany (CRF 20)",
-      quality_high: "Wysoka jakość (CRF 17)",
-      lbl_output_name: "Nazwa pliku wynikowego (opcjonalnie)",
+      quality_high: "Wysoka (CRF 17)",
+      lbl_video_fade_in: "Fade-in obrazu",
+      lbl_video_fade_out: "Fade-out obrazu",
+      lbl_output_name: "Nazwa pliku wynikowego",
       output_name_placeholder: "kompilacja_automatyczna.mp4",
 
-      btn_render_empty: "🚀 Dodaj klipy, aby rozpocząć",
-      btn_render_busy: "⏳ Trwa renderowanie...",
-      btn_render_ready: "🚀 Generuj kompilację ({n} {word})",
+      footer_empty: "Brak klipów w kolejce",
+      footer_summary: "{n} {word} • ~{dur}",
+      btn_render_empty: "Dodaj klipy, aby rozpocząć",
+      btn_render_busy: "Renderowanie...",
+      btn_render_ready: "Generuj kompilację ({n} {word})",
       word_clip_1: "klip",
       word_clip_few: "klipy",
       word_clip_many: "klipów",
-      render_preparing: "Przygotowywanie...",
-      render_starting: "Uruchamianie FFmpeg...",
-      render_processing: "Przetwarzanie...",
+
+      render_stage_starting: "Uruchamianie FFmpeg...",
+      render_stage_preparing: "Przygotowywanie...",
+      render_stage_processing: "Przetwarzanie...",
+      render_stage_lyrics: "Generowanie kinetycznych napisów...",
+      render_stage_fx_clip: "Nakładanie efektów FX na klip {index}/{total}...",
+      render_stage_render_single: "Renderowanie kompilacji ({count} {word})...",
+      render_stage_render_batch: "Etap {step}/{total_steps}: paczka klipów {from}–{to}...",
+      render_stage_render_final: "Etap {step}/{total_steps}: finalny montaż i audio...",
+      render_stage_done: "Kompilacja gotowa!",
+      render_stage_cancelled: "Anulowano renderowanie",
+      render_stage_error: "Błąd renderowania",
       render_cancelling: "Anulowanie...",
-      render_elapsed: "Upłynęło: {s}s",
-      render_video_progress: " • Postęp filmu: {cur} / {tot}",
-      btn_cancel: "✕ Anuluj",
+      render_elapsed: "{s}s",
+      render_video_progress: " • {cur} / {tot}",
+      btn_cancel: "Anuluj",
 
       modal_default_title: "Podgląd klipu",
-      btn_close: "✕ Zamknij",
-      clip_fx_btn: "⚡ Efekty",
-      clip_fx_btn_count: "⚡ {n} FX",
-      clip_fx_btn_title: "Dodaj efekty uderzenia (rozbłysk, shake, fala, slow-mo, SFX)",
-      fx_step_prev: "◀ -1 kl.",
-      fx_step_next: "+1 kl. ▶",
+      btn_close: "Zamknij",
+      clip_fx_btn: "Efekty",
+      clip_fx_btn_count: "{n} FX",
+      clip_fx_btn_title: "Dodaj efekty uderzenia (Impact FX i SFX)",
+      fx_step_prev: "-1 kl.",
+      fx_step_next: "+1 kl.",
       fx_view_orig: "Oryginał (ustaw klatkę)",
-      fx_view_rendered: "⚡ Podgląd z FX",
-      fx_btn_render_preview: "🎬 Podgląd z efektami",
-      fx_btn_rendering_preview: "⏳ Renderuję FX...",
-      fx_panel_title: "⚡ Efekty uderzenia (Impact FX)",
-      fx_point_hint: "Zatrzymaj na klatce uderzenia i kliknij kadr wideo (np. piłkę), aby ustawić środek efektu.",
+      fx_view_rendered: "Podgląd z FX",
+      fx_view_rendering: "Renderuję FX...",
+      fx_view_rendered_empty_title: "Dodaj najpierw co najmniej jeden efekt, aby zobaczyć podgląd z FX",
+      fx_panel_title: "Efekty uderzenia (Impact FX)",
+      fx_point_hint: "Zatrzymaj na klatce akcji i kliknij kadr wideo, aby wskazać punkt uderzenia.",
       fx_lbl_type: "Styl efektu",
       fx_lbl_color: "Kolor rozbłysku / fali",
-      fx_btn_center: "⌖ Wyśrodkuj",
+      fx_btn_center: "Wyśrodkuj",
       fx_lbl_intensity: "Siła efektu",
       fx_lbl_duration: "Czas trwania",
       fx_lbl_sfx: "Dźwięk uderzenia (SFX)",
       fx_test_sfx_title: "Odsłuchaj wybrany dźwięk SFX",
-      fx_add_btn: "⚡ Dodaj efekt na {t}s",
+      fx_add_btn: "Dodaj efekt na {t}s",
       fx_list_heading: "Efekty na tym klipie",
       fx_list_empty: "Brak efektów. Przewiń do momentu uderzenia i kliknij „Dodaj efekt”.",
       fx_jump_title: "Przejdź do tej sekundy",
       fx_delete_title: "Usuń efekt",
+      fx_peak_pin_title: "Sugerowany moment akcji ({t}s)",
+      fx_peak_pin_reason_audio: "dźwięk",
+      fx_peak_pin_reason_motion: "ruch",
+      fx_peak_pin_reason_both: "dźwięk + ruch",
+      toast_handoff_loaded: "Wczytano {n} {word} z EventCut Studio.",
+      toast_auto_fx_applied: "Dodano Auto-FX do {n} {word}.",
+      toast_auto_fx_none: "Wszystkie klipy ze szczytami akcji mają już efekty FX.",
+      toast_drop_applied: "Drop #{idx} • {bpm} BPM → {start}s",
+      toast_drop_none: "Nie wykryto wyraźnych dropów w tym utworze.",
+      toast_drop_err: "Błąd analizy rytmu: {err}",
+      toast_project_saved: "Zapisano projekt: {name}",
+      toast_project_loaded: "Otwarto projekt: {name} ({n} {word})",
+      toast_project_missing: "Pominięto {n} brakujący(ch) plik(ów) z projektu.",
       toast_fx_added: "Dodano efekt na {t}s.",
       toast_fx_removed: "Usunięto efekt.",
       toast_fx_save_err: "Błąd zapisu efektów: {err}",
-      toast_fx_preview_ready: "Podgląd z efektami gotowy!",
+      toast_fx_preview_ready: "Podgląd z efektami gotowy.",
       toast_fx_preview_empty: "Dodaj najpierw przynajmniej jeden efekt na tym klipie.",
       toast_fx_preview_err: "Błąd generowania podglądu FX: {err}",
-
-      confirm_clear_clips: "Usunąć wszystkie {n} klipów z listy montażu?",
-      confirm_delete_output: "Usunąć plik {name}?",
 
       toast_connect_err: "Nie udało się połączyć z serwerem: {err}",
       toast_save_trans_err: "Błąd zapisu przejścia: {err}",
       toast_save_order_err: "Nie udało się zapisać kolejności: {err}",
       toast_delete_clip_err: "Błąd usuwania klipu: {err}",
-      toast_added_clips: "Dodano {n} klipów.",
-      toast_skipped_files: "Pominięto {n} plików: {err}",
+      toast_added_clips: "Dodano {n} {word}.",
+      toast_skipped_files: "Pominięto {n} plik(ów): {err}",
       toast_upload_err: "Błąd przesyłania: {err}",
       toast_upload_conn_err: "Błąd połączenia podczas przesyłania plików.",
-      toast_enter_folder: "Wpisz ścieżkę folderu lub użyj przycisku Przeglądaj.",
-      toast_loaded_folder: "Wczytano {n} filmów z folderu.",
-      toast_browse_unsupported: "Okno wyboru folderu nie jest wspierane — wklej ścieżkę ręcznie.",
+      toast_enter_folder: "Wpisz ścieżkę folderu lub użyj przycisku Dodaj folder.",
+      toast_loaded_folder: "Wczytano {n} {word} z folderu.",
+      toast_browse_unsupported: "Natywne okno wyboru nie jest dostępne — użyj przeciągania lub wpisz ścieżkę.",
       toast_sorted_name: "Posortowano klipy alfabetycznie.",
       toast_sorted_duration: "Posortowano klipy od najkrótszych.",
-      toast_shuffled: "Losowo przemieszano kolejność klipów 🎲",
+      toast_shuffled: "Przemieszano kolejność klipów.",
       toast_cleared: "Wyczyszczono listę klipów.",
       toast_loading_music: "Ładowanie podkładu: {name}...",
       toast_music_ready: "Podkład muzyczny gotowy ({dur}).",
       toast_music_err: "Błąd ładowania muzyki: {err}",
       toast_music_removed: "Usunięto podkład muzyczny.",
       toast_output_deleted: "Usunięto plik wynikowy.",
-      toast_outputs_err: "Błąd odświeżania listy: {err}",
+      toast_outputs_err: "Błąd odświeżania historii: {err}",
       toast_render_done: "Kompilacja została wygenerowana!",
       toast_render_err: "Błąd podczas renderowania kompilacji.",
       toast_render_cancelled: "Renderowanie zostało anulowane.",
@@ -309,116 +377,148 @@
     },
 
     en: {
-      page_title: "Video Montage Studio — FFmpeg",
-      app_title: "Video Montage Studio",
-      app_subtitle: "Batch-merge video clips with smooth transitions and a continuous music track",
+      page_title: "Video Montage Studio — Video Compilations",
       ffmpeg_checking: "Checking FFmpeg...",
       ffmpeg_ready: "FFmpeg ready",
       ffmpeg_missing: "FFmpeg missing!",
+      ffmpeg_offline: "Disconnected",
       ffmpeg_path_label: "Path",
-      btn_open_output: "📁 Output folder",
+      encoder_tooltip: "Active video encoder: {name}",
+
+      btn_add_files: "Add videos",
+      btn_add_files_title: "Select video files from disk (zero-copy)",
+      btn_add_folder: "Add folder",
+      btn_add_folder_title: "Load all videos from a local folder (zero-copy)",
+      btn_load_handoff: "Load latest trims ({n})",
+      btn_load_handoff_title: "Load clips exported from EventCut Studio with detected action peaks",
+      btn_auto_fx_peaks: "Auto-FX at peaks",
+      btn_auto_fx_peaks_title: "Automatically add Impact FX at detected action peaks (preserves manual FX)",
+      btn_history: "History",
+      btn_history_title: "Rendered compilations (output/)",
+      btn_save_project: "Save",
+      btn_save_project_title: "Save project (.ecmix)",
+      btn_open_project: "Open",
+      btn_open_project_title: "Open project (.ecmix)",
+      btn_open_output: "Output folder",
       btn_open_output_title: "Open output folder in Explorer",
 
-      drop_title: "Drag & drop your trimmed video clips here",
-      drop_subtitle: "or click to pick multiple files at once (MP4, MOV, MKV, WEBM, AVI)",
-      btn_pick_videos: "Choose files",
-      upload_label_default: "Uploading clips...",
-      upload_sending: "Uploading {n} files...",
-      upload_analyzing: "Analyzing clips and generating thumbnails...",
-
-      folder_label: "Or load an entire local folder from disk (without copying):",
-      folder_placeholder: "e.g. D:\\videos\\trimmed",
-      btn_browse_folder: "📂 Browse",
-      btn_browse_folder_title: "Pick a folder using system dialog",
+      hero_title: "Assemble clips into smooth compilations",
+      hero_subtitle_html:
+        "Pick trimmed videos, add transitions, <strong>Impact FX</strong>, kinetic lyrics and a continuous soundtrack — 100% locally with zero file duplication.",
+      hero_btn_files: "Choose videos from disk",
+      hero_btn_folder: "Choose entire folder",
+      hero_drop_note: "or drag & drop video / audio files straight into this window",
+      hero_feat_zerocopy: "Zero-copy disk import",
+      hero_feat_transitions: "30+ smooth xfade transitions",
+      hero_feat_fx: "Impact FX, SFX & Kinetic Lyrics",
+      hero_manual_folder: "Paste folder path manually",
+      folder_placeholder: "e.g. D:\\videos\\Trimmed",
       checkbox_subfolders: "Subfolders",
       checkbox_subfolders_title: "Include nested subfolders",
       btn_import_folder: "Load",
       btn_importing_folder: "Loading...",
 
-      clips_heading: "Clip timeline",
-      raw_duration_label: "Total clips:",
-      est_duration_label: "Estimated montage:",
+      drag_title: "Drop videos or music here",
+      drag_desc: "Video files (MP4, MOV, MKV, WEBM) add clips • Audio (MP3, WAV, M4A) sets music",
+      upload_label_default: "Loading clips...",
+      upload_sending: "Uploading {n} files...",
+      upload_analyzing: "Analyzing clip metadata...",
+
+      clips_heading: "Clip sequence",
+      raw_duration_label: "Raw:",
+      est_duration_label: "Montage:",
       btn_sort_name: "A–Z",
       btn_sort_name_title: "Sort by name A–Z",
-      btn_sort_duration: "⏱ Length",
+      btn_sort_duration: "Length",
       btn_sort_duration_title: "Sort shortest first",
-      btn_shuffle: "🎲 Shuffle",
+      btn_shuffle: "Shuffle",
       btn_shuffle_title: "Randomly shuffle clip order",
-      btn_clear_clips: "🗑 Clear",
+      btn_clear_clips: "Clear",
+      btn_clear_clips_confirm: "Confirm?",
       btn_clear_clips_title: "Remove all clips from list",
       drag_hint_html:
-        "Drag cards by the <strong>⋮⋮</strong> handle to reorder. Click any thumbnail to preview the clip.",
-      empty_clips_title: "Clip list is empty",
-      empty_clips_subtitle: "Drop your trimmed videos above or import a local folder from disk.",
+        "Drag cards by the <strong>⋮⋮</strong> handle to reorder. Click any thumbnail to preview & add Impact FX.",
 
       clip_drag_title: "Drag to reorder",
-      clip_preview_title: "Click to preview clip",
-      clip_has_audio: "🔊 audio",
-      clip_no_audio: "🔇 no audio",
-      clip_trans_title: "Optional custom transition before this clip",
+      clip_preview_title: "Click to preview clip & Impact FX",
+      clip_has_audio: "audio",
+      clip_no_audio: "no audio",
+      clip_trans_title: "Optional transition before this clip",
       clip_trans_global: "Transition: global",
       clip_move_up: "Move up",
       clip_move_down: "Move down",
       clip_remove: "Remove from list",
 
-      result_heading: "✅ Finished compilation",
-      btn_download_mp4: "⬇ Download MP4",
-      btn_show_in_folder: "📁 Show in folder",
+      result_heading: "Finished compilation",
+      btn_download_mp4: "Download MP4",
+      btn_show_in_folder: "Show in folder",
+      btn_dismiss: "Dismiss",
 
-      outputs_heading: "📁 Rendered compilations",
-      btn_refresh: "↻ Refresh",
+      outputs_heading: "Rendered compilations",
+      btn_refresh: "Refresh",
       outputs_empty_html:
-        "Your rendered compilations will appear here (<code>output/</code> folder).",
-      btn_preview: "▶ Preview",
+        "No rendered files yet in <code>output/</code>.",
+      btn_preview: "Preview",
       btn_download_title: "Download MP4",
       btn_delete_output_title: "Delete output file",
+      btn_delete_confirm: "Delete?",
 
-      music_heading: "🎵 Background music & audio",
+      music_heading: "Music & audio",
       music_tag: "1 continuous track",
-      music_drop_title: "Drop a music track (MP3, WAV, M4A...)",
-      music_drop_subtitle: "Plays as one continuous soundtrack across the entire compilation",
+      music_drop_title: "Choose or drop a music track",
+      music_drop_subtitle: "MP3, WAV, M4A, FLAC — zero-copy from disk",
+      btn_pick_music: "Choose track",
       btn_change_music: "Change",
       btn_remove_music_title: "Remove music",
-      lbl_music_volume: "Background music volume",
-      lbl_orig_volume: "Original clip audio volume",
+      lbl_music_volume: "Music volume",
+      lbl_orig_volume: "Original clip audio",
       lbl_sfx_volume: "Impact SFX volume",
-      btn_mute_orig: "🔇 Mute",
-      lbl_music_start: "Track start (sec.)",
-      lbl_loop_music: "Loop music if video is longer",
+      btn_mute_orig: "Mute",
+      lbl_music_start: "Track start (s)",
+      btn_start_at_drop: "Start at drop",
+      btn_start_at_drop_loading: "Analyzing...",
+      btn_start_at_drop_title: "Detect strongest drop in track (click again to cycle top drops)",
+      lbl_loop_music: "Loop if montage is longer",
       lbl_music_fade_in: "Music fade-in",
       lbl_music_fade_out: "Music fade-out",
+      lbl_smart_ducking: "Smart Music Ducking",
+      lbl_normalize_clip_audio: "Normalize clip loudness",
 
-      lyrics_heading: "🎤 Song Lyrics (Kinetic Text)",
+      lyrics_enable_label: "Kinetic song lyrics",
       lyrics_tag: "AI Auto-sync",
-      lyrics_enable_label: "Display kinetic song lyrics on video",
       lyrics_lbl_style: "Lyrics style",
       lyrics_lbl_position: "Screen position",
-      lyrics_pos_upper: "Upper-center",
+      lyrics_pos_upper: "Upper",
       lyrics_pos_center: "Center",
-      lyrics_pos_lower: "Lower-center",
-      lyrics_lbl_color: "Accent / glow color",
+      lyrics_pos_lower: "Lower",
+      lyrics_lbl_color: "Accent color",
       lyrics_lbl_scale: "Text size",
       lyrics_lbl_offset: "Timing offset (sync)",
-      lyrics_lbl_lang: "Song language",
+      lyrics_lbl_lang: "Vocal language",
       lyrics_lang_auto: "Auto-detect",
-      lyrics_btn_detect: "✨ Detect lyrics from music",
-      lyrics_btn_detecting: "⏳ Transcribing vocals...",
-      lyrics_lbl_text: "Lyrics / timestamps (optional edit before render)",
+      lyrics_btn_detect: "Detect lyrics (AI)",
+      lyrics_btn_detecting: "Transcribing...",
+      lyrics_lbl_text: "Lyrics / timestamps (optional edit)",
       lyrics_btn_clear: "Clear",
       lyrics_text_placeholder:
-        "Leave empty for automatic AI sync from music, click 'Detect lyrics', or paste LRC / format:\n0.50-1.15 | ONE DAY\n1.20-1.90 | YOU'LL LEAVE",
-      toast_lyrics_need_music: "Upload a background music track first to detect lyrics.",
-      toast_lyrics_detected: "Detected {n} words ({lang})! You can tweak them before rendering.",
-      toast_lyrics_empty: "No vocals detected in this music segment (try a different track start).",
+        "Leave empty for AI auto-sync, click 'Detect lyrics', or paste LRC / format:\n0.50-1.15 | ONE DAY\n1.20-1.90 | YOU'LL LEAVE",
+      lyrics_stage_cache: "Checking lyrics cache...",
+      lyrics_stage_extract: "Extracting vocal band...",
+      lyrics_stage_model: "Loading Whisper AI model...",
+      lyrics_stage_transcribe: "Recognizing words (Whisper AI)...",
+      lyrics_stage_done: "Done!",
+      toast_lyrics_need_music: "Add a music track first to detect lyrics.",
+      toast_lyrics_detected: "Detected {n} words ({lang}). You can tweak them before rendering.",
+      toast_lyrics_empty: "No vocals detected in this segment.",
       toast_lyrics_err: "Lyrics detection error: {err}",
 
-      transitions_heading: "✨ Video transitions (xfade)",
+      transitions_heading: "Video transitions",
       lbl_default_transition: "Default transition style",
       lbl_transition_duration: "Transition duration",
-      lbl_video_fade_in: "Video fade-in (start)",
-      lbl_video_fade_out: "Video fade-out (end)",
+      lbl_transition_whoosh: "Transition Whoosh",
+      lbl_beat_sync: "Beat-Synced Cuts",
 
-      format_heading: "📐 Video format & export",
+      format_heading: "Video format",
       lbl_resolution: "Resolution & aspect ratio",
       res_16_9_1080: "16:9 — Full HD (1920×1080, YouTube)",
       res_16_9_720: "16:9 — HD (1280×720, faster)",
@@ -426,10 +526,14 @@
       res_9_16_720: "9:16 — Vertical HD (720×1280, faster)",
       res_1_1_1080: "1:1 — Square (1080×1080)",
       res_auto: "Match first clip (Auto)",
-      lbl_fit_mode: "Fit mode for mixed aspect ratios",
+      lbl_fit_mode: "Aspect ratio fit",
       fit_blur: "Blurred BG",
       fit_crop: "Fill (Crop)",
       fit_pad: "Black bars",
+      fit_smart_follow: "Smart Follow",
+
+      advanced_heading: "Advanced",
+      advanced_hint: "FPS, quality, fades, filename",
       lbl_fps: "Frame rate (FPS)",
       fps_24: "24 fps (cinematic)",
       fps_30: "30 fps (standard)",
@@ -437,80 +541,103 @@
       lbl_quality: "Quality / Speed",
       quality_fast: "Fast (CRF 23)",
       quality_balanced: "Balanced (CRF 20)",
-      quality_high: "High quality (CRF 17)",
-      lbl_output_name: "Output filename (optional)",
+      quality_high: "High (CRF 17)",
+      lbl_video_fade_in: "Video fade-in",
+      lbl_video_fade_out: "Video fade-out",
+      lbl_output_name: "Output filename",
       output_name_placeholder: "compilation_auto.mp4",
 
-      btn_render_empty: "🚀 Add clips to get started",
-      btn_render_busy: "⏳ Rendering...",
-      btn_render_ready: "🚀 Render compilation ({n} {word})",
+      footer_empty: "No clips in queue",
+      footer_summary: "{n} {word} • ~{dur}",
+      btn_render_empty: "Add clips to start",
+      btn_render_busy: "Rendering...",
+      btn_render_ready: "Render compilation ({n} {word})",
       word_clip_1: "clip",
       word_clip_few: "clips",
       word_clip_many: "clips",
-      render_preparing: "Preparing...",
-      render_starting: "Starting FFmpeg...",
-      render_processing: "Processing...",
+
+      render_stage_starting: "Starting FFmpeg...",
+      render_stage_preparing: "Preparing...",
+      render_stage_processing: "Processing...",
+      render_stage_lyrics: "Generating kinetic lyrics...",
+      render_stage_fx_clip: "Applying Impact FX to clip {index}/{total}...",
+      render_stage_render_single: "Rendering compilation ({count} {word})...",
+      render_stage_render_batch: "Step {step}/{total_steps}: merging clip batch {from}–{to}...",
+      render_stage_render_final: "Step {step}/{total_steps}: final montage & audio mix...",
+      render_stage_done: "Compilation ready!",
+      render_stage_cancelled: "Rendering cancelled",
+      render_stage_error: "Render failed",
       render_cancelling: "Cancelling...",
-      render_elapsed: "Elapsed: {s}s",
-      render_video_progress: " • Video progress: {cur} / {tot}",
-      btn_cancel: "✕ Cancel",
+      render_elapsed: "{s}s",
+      render_video_progress: " • {cur} / {tot}",
+      btn_cancel: "Cancel",
 
       modal_default_title: "Clip preview",
-      btn_close: "✕ Close",
-      clip_fx_btn: "⚡ Effects",
-      clip_fx_btn_count: "⚡ {n} FX",
-      clip_fx_btn_title: "Add impact effects (lens flare, shake, shockwave, slow-mo, SFX)",
-      fx_step_prev: "◀ -1 fr",
-      fx_step_next: "+1 fr ▶",
+      btn_close: "Close",
+      clip_fx_btn: "Effects",
+      clip_fx_btn_count: "{n} FX",
+      clip_fx_btn_title: "Add impact effects (Impact FX & SFX)",
+      fx_step_prev: "-1 fr",
+      fx_step_next: "+1 fr",
       fx_view_orig: "Original (pick frame)",
-      fx_view_rendered: "⚡ FX Preview",
-      fx_btn_render_preview: "🎬 Preview with FX",
-      fx_btn_rendering_preview: "⏳ Rendering FX...",
-      fx_panel_title: "⚡ Impact Effects (FX)",
-      fx_point_hint: "Pause on the hit frame and click anywhere on the video (e.g. the ball) to aim the effect.",
+      fx_view_rendered: "FX Preview",
+      fx_view_rendering: "Rendering FX...",
+      fx_view_rendered_empty_title: "Add at least one effect first to preview FX",
+      fx_panel_title: "Impact Effects (FX)",
+      fx_point_hint: "Pause on the impact frame and click the video to aim the effect.",
       fx_lbl_type: "Effect style",
       fx_lbl_color: "Flare / shockwave color",
-      fx_btn_center: "⌖ Center",
+      fx_btn_center: "Center",
       fx_lbl_intensity: "Intensity",
       fx_lbl_duration: "Duration",
       fx_lbl_sfx: "Impact sound (SFX)",
       fx_test_sfx_title: "Audition selected SFX",
-      fx_add_btn: "⚡ Add effect at {t}s",
+      fx_add_btn: "Add effect at {t}s",
       fx_list_heading: "Effects on this clip",
       fx_list_empty: "No effects yet. Seek to the impact frame and click 'Add effect'.",
       fx_jump_title: "Jump to timestamp",
       fx_delete_title: "Remove effect",
+      fx_peak_pin_title: "Suggested action peak ({t}s)",
+      fx_peak_pin_reason_audio: "audio",
+      fx_peak_pin_reason_motion: "motion",
+      fx_peak_pin_reason_both: "audio + motion",
+      toast_handoff_loaded: "Loaded {n} {word} from EventCut Studio.",
+      toast_auto_fx_applied: "Applied Auto-FX to {n} {word}.",
+      toast_auto_fx_none: "All clips with action peaks already have FX.",
+      toast_drop_applied: "Drop #{idx} • {bpm} BPM → {start}s",
+      toast_drop_none: "No strong drops detected in this track.",
+      toast_drop_err: "Rhythm analysis error: {err}",
+      toast_project_saved: "Saved project: {name}",
+      toast_project_loaded: "Opened project: {name} ({n} {word})",
+      toast_project_missing: "Skipped {n} missing file(s) from project.",
       toast_fx_added: "Added effect at {t}s.",
       toast_fx_removed: "Removed effect.",
       toast_fx_save_err: "Failed to save effects: {err}",
-      toast_fx_preview_ready: "FX preview ready!",
+      toast_fx_preview_ready: "FX preview ready.",
       toast_fx_preview_empty: "Add at least one effect to this clip first.",
       toast_fx_preview_err: "Failed to render FX preview: {err}",
-
-      confirm_clear_clips: "Remove all {n} clips from the timeline?",
-      confirm_delete_output: "Delete file {name}?",
 
       toast_connect_err: "Failed to connect to server: {err}",
       toast_save_trans_err: "Failed to save transition: {err}",
       toast_save_order_err: "Failed to save clip order: {err}",
       toast_delete_clip_err: "Failed to remove clip: {err}",
-      toast_added_clips: "Added {n} clip(s).",
+      toast_added_clips: "Added {n} {word}.",
       toast_skipped_files: "Skipped {n} file(s): {err}",
       toast_upload_err: "Upload error: {err}",
       toast_upload_conn_err: "Connection error while uploading files.",
-      toast_enter_folder: "Enter a folder path or use the Browse button.",
-      toast_loaded_folder: "Loaded {n} video(s) from folder.",
-      toast_browse_unsupported: "Folder picker is unavailable — please paste the path manually.",
+      toast_enter_folder: "Enter a folder path or use Add folder.",
+      toast_loaded_folder: "Loaded {n} {word} from folder.",
+      toast_browse_unsupported: "Native picker unavailable — drag & drop files or paste a folder path.",
       toast_sorted_name: "Sorted clips alphabetically.",
       toast_sorted_duration: "Sorted clips shortest first.",
-      toast_shuffled: "Shuffled clip order 🎲",
+      toast_shuffled: "Shuffled clip order.",
       toast_cleared: "Cleared clip list.",
       toast_loading_music: "Loading music track: {name}...",
       toast_music_ready: "Background music ready ({dur}).",
       toast_music_err: "Failed to load music: {err}",
       toast_music_removed: "Removed background music.",
       toast_output_deleted: "Deleted output file.",
-      toast_outputs_err: "Failed to refresh outputs: {err}",
+      toast_outputs_err: "Failed to refresh history: {err}",
       toast_render_done: "Compilation rendered successfully!",
       toast_render_err: "Error while rendering compilation.",
       toast_render_cancelled: "Rendering cancelled.",
@@ -524,16 +651,22 @@
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved === "pl" || saved === "en") return saved;
+      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacy === "pl" || legacy === "en") {
+        localStorage.setItem(STORAGE_KEY, legacy);
+        return legacy;
+      }
     } catch (_) {}
     const nav = (navigator.language || navigator.userLanguage || "en").toLowerCase();
     return nav.startsWith("pl") ? "pl" : "en";
   }
 
   let currentLang = detectInitialLang();
+  const listeners = [];
 
   function t(key, vars = {}) {
     const pack = DICT[currentLang] || DICT.en;
-    let str = pack[key] ?? DICT.pl[key] ?? key;
+    let str = pack[key] !== undefined ? pack[key] : DICT.en[key] ?? DICT.pl[key] ?? key;
     for (const [k, v] of Object.entries(vars)) {
       str = str.replaceAll(`{${k}}`, String(v));
     }
@@ -561,24 +694,51 @@
     return TRANSITION_LABELS[currentLang]?.groups?.[groupKey] || groupKey;
   }
 
-  function translateStage(stageText) {
-    if (!stageText || currentLang === "pl") return stageText;
-    let m;
-    if (stageText.startsWith("Uruchamianie FFmpeg")) return "Starting FFmpeg...";
-    if (stageText.startsWith("Przygotowywanie")) return "Preparing...";
-    if (stageText.startsWith("Gotowe") || stageText.startsWith("Kompilacja gotowa")) return "Compilation ready!";
-    if (stageText.startsWith("Błąd renderowania")) return "Render failed";
-    if (stageText.includes("anulowane")) return "Rendering cancelled by user.";
-    if (stageText.startsWith("Generowanie kinetycznych napisów")) return "Generating kinetic song lyrics...";
-    m = stageText.match(/^Nakładanie efektów FX na klip (\d+)\/(\d+)\.\.\.$/);
-    if (m) return `Applying Impact FX to clip ${m[1]}/${m[2]}...`;
-    m = stageText.match(/^Renderowanie kompilacji \((\d+) klipów\)\.\.\.$/);
-    if (m) return `Rendering compilation (${m[1]} ${Number(m[1]) === 1 ? "clip" : "clips"})...`;
-    m = stageText.match(/^Etap (\d+)\/(\d+): łączenie paczki klipów (\d+)[–-](\d+)\.\.\.$/);
-    if (m) return `Step ${m[1]}/${m[2]}: merging clip batch ${m[3]}–${m[4]}...`;
-    m = stageText.match(/^Etap (\d+)\/(\d+): finalny montaż/);
-    if (m) return `Step ${m[1]}/${m[2]}: final montage & music mix...`;
-    return stageText;
+  function formatRenderStage(stageCode, stageParams = {}, fallbackText = "") {
+    const params = stageParams || {};
+    switch (stageCode) {
+      case "starting":
+        return t("render_stage_starting");
+      case "preparing":
+        return t("render_stage_preparing");
+      case "lyrics":
+        return t("render_stage_lyrics");
+      case "fx_clip":
+        return t("render_stage_fx_clip", { index: params.index || 1, total: params.total || 1 });
+      case "render_single": {
+        const count = Number(params.count || 0);
+        return t("render_stage_render_single", { count, word: clipWord(count) });
+      }
+      case "render_batch":
+        return t("render_stage_render_batch", {
+          step: params.step || 1,
+          total_steps: params.total_steps || 1,
+          from: params.from || 1,
+          to: params.to || 1,
+        });
+      case "render_final":
+        return t("render_stage_render_final", {
+          step: params.step || 1,
+          total_steps: params.total_steps || 1,
+        });
+      case "done":
+        return t("render_stage_done");
+      case "cancelled":
+        return t("render_stage_cancelled");
+      case "error":
+        return t("render_stage_error");
+      case "processing":
+        return t("render_stage_processing");
+      default:
+        return params.text || fallbackText || t("render_stage_processing");
+    }
+  }
+
+  function formatLyricsStage(stageCode, fallbackDetail = "") {
+    const key = `lyrics_stage_${stageCode}`;
+    const pack = DICT[currentLang] || DICT.en;
+    if (pack[key]) return pack[key];
+    return fallbackDetail || t("lyrics_btn_detecting");
   }
 
   function applyStaticTranslations() {
@@ -586,18 +746,25 @@
     document.title = t("page_title");
 
     document.querySelectorAll("[data-i18n]").forEach((el) => {
-      el.textContent = t(el.dataset.i18n);
+      const key = el.dataset.i18n;
+      if (key) el.textContent = t(key);
     });
     document.querySelectorAll("[data-i18n-html]").forEach((el) => {
-      el.innerHTML = t(el.dataset.i18nHtml);
+      const key = el.dataset.i18nHtml;
+      if (key) el.innerHTML = t(key);
     });
     document.querySelectorAll("[data-i18n-title]").forEach((el) => {
-      el.title = t(el.dataset.i18nTitle);
+      const key = el.dataset.i18nTitle;
+      if (key) el.title = t(key);
     });
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
       if (!el.dataset.customPlaceholder) {
-        el.placeholder = t(el.dataset.i18nPlaceholder);
+        const key = el.dataset.i18nPlaceholder;
+        if (key) el.placeholder = t(key);
       }
+    });
+    document.querySelectorAll(".lang-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.lang === currentLang);
     });
   }
 
@@ -608,10 +775,19 @@
       localStorage.setItem(STORAGE_KEY, lang);
     } catch (_) {}
     applyStaticTranslations();
+    listeners.forEach((fn) => {
+      try {
+        fn(lang);
+      } catch (_) {}
+    });
   }
 
   function getLang() {
     return currentLang;
+  }
+
+  function onLangChange(fn) {
+    listeners.push(fn);
   }
 
   function locale() {
@@ -623,10 +799,12 @@
     clipWord,
     transitionLabel,
     transitionGroup,
-    translateStage,
+    formatRenderStage,
+    formatLyricsStage,
     applyStaticTranslations,
     setLang,
     getLang,
+    onLangChange,
     locale,
   };
 })();

@@ -1,6 +1,6 @@
 # 🎬 Video Montage Studio (FFmpeg) — EN / PL
 
-Local web app built with **Python (FastAPI)** and **FFmpeg** for batch-merging trimmed video clips into one compilation with smooth `xfade` transitions, **Impact FX & SFX**, **AI Kinetic Song Lyrics**, and a single continuous background music track.
+Local web app built with **Python (FastAPI)** and **FFmpeg** for batch-merging trimmed video clips into one compilation with **30+ `xfade` & Organic Optical transitions**, **ActionLock Smart Follow Framing**, **RhythmDNA beat & drop sync**, **Impact FX & SFX**, **AI Kinetic Song Lyrics**, **Living Edit Recipe (`.ecmix`)** projects, hardware GPU encoding, and a single continuous background music track.
 
 - **Zero manual FFmpeg setup** — automatically uses your local FFmpeg if installed, or downloads static `ffmpeg` + `ffprobe` automatically on first run (`static-ffmpeg`).
 - **Built-in `PL | EN` language switcher** in the top bar (auto-detects browser language and remembers your choice).
@@ -15,7 +15,7 @@ Local web app built with **Python (FastAPI)** and **FFmpeg** for batch-merging t
 ### Option 1: Download ZIP (Windows — zero setup)
 1. Click **Code → Download ZIP** on GitHub and extract the folder.
 2. Double-click **`start.bat`**.
-3. Wait a moment for automatic first-time setup — your browser will open automatically at `http://127.0.0.1:8765`.
+3. Wait a moment for automatic first-time setup — your browser will open automatically at `http://127.0.0.1:8775`.
 
 ### Option 2: Git Clone (Windows / macOS / Linux)
 ```bash
@@ -26,14 +26,17 @@ cd Video-Montage
 - **macOS / Linux:** run `./start.sh` (or `python3 run.py`)
 
 ### Features
-- **Batch clip import**: Drag & drop dozens of video files at once, or load an entire local folder from disk without copying files.
-- **Timeline & preview**: Auto-generated thumbnails, in-browser video preview modal, drag & drop reordering, A–Z / duration sorting, and random shuffle.
-- **30+ FFmpeg `xfade` transitions**: Includes a *Random smooth transitions* mode, adjustable transition duration, global video fade-in/out, and optional per-cut transition overrides.
-- **Kinetic Song Lyrics & AI Auto-Sync (New in v1.2.0)**: Automatically transcribe and word-sync vocals from your background music track locally via `faster-whisper` (with disk caching), or paste/edit manual timestamps (`LRC`, `SRT`, or `start-end | text`) before rendering. Includes **7 typography & blend styles** (*Text Cutout* with dark moody BG + natural vivid clip inside giant drifting letters, *Light Drift* Screen-blend glow, *Kinetic Bold*, *Neon Glow*, *Glass Cinema*, *Karaoke Highlight*, and *Minimal Clean*), 3 screen positions, 7 accent colors, text scale, timing sync offset, and language selection (`Auto` / `EN` / `PL`).
-- **Impact FX & SFX Studio (v1.1.0)**: Add frame-accurate point effects directly inside the clip preview modal (with clickable `(X, Y)` targeting on the video frame, `±1 frame` stepping, and instant single-clip FX preview): *Combo Super Impact*, *Anamorphic Lens Flare*, *Punch Zoom + Camera Shake*, *Shockwave Ring + RGB Split*, *RGB Chromatic Glitch*, and *Micro Slow-Mo / Hitstop* — paired with built-in synthesized stereo SFX (*Whoosh → Bass Boom*, *Bass Boom*, *Impact Punch*, *Neon Energy Burst*, *Slow-Mo Bass Dive*) and a dedicated SFX volume slider.
-- **One continuous background music track**: Upload MP3/WAV/M4A/FLAC/OGG with audio preview, auto-looping for longer compilations, custom start time (seconds), fade-in/fade-out, and separate volume sliders for music and original clip audio (with one-click mute).
-- **Mixed aspect ratios**: `16:9` (1080p/720p), `9:16` (Reels/Shorts/TikTok), `1:1`, or `Match first clip`, with *Blurred BG*, *Fill (Crop)*, and *Black bars* fit modes.
-- **Large batch safe**: Automatically merges in intermediate batches when compiling > 12 clips to keep RAM usage low, applying one continuous soundtrack on the final pass.
+- **ActionLock Framing — Smart Follow 9:16 / 1:1 (New in v2.0.0)**: Zero-model, 100% local CV-DSP smart reframing engine (`framing_engine.py`, pure NumPy + FFmpeg) that tracks action and motion across widescreen clips with HUD suppression, optional Impact FX / action-peak anchors, critically damped spring smoothing (gimbal-like motion), and disk content-hash caching.
+- **RhythmDNA — Music Beat, BPM & Drop Sync (New in v2.0.0)**: 100% local 3-band spectral-flux DSP engine (`music_dsp.py`) that detects BPM, beat grid, strong accents, vocal zones, and energy drops — with automatic **Beat Sync** clip-tail trimming and suggested `music_start` drop alignment.
+- **Organic Optical Cuts + Transition Whoosh SFX (New in v2.0.0)**: Three custom optical FFmpeg `xfade` transitions (*Luma Dissolve*, *Shutter Breath*, *Inertia Whip*) alongside 30+ classic `xfade` transitions, optional synthesized transition whoosh SFX, per-cut overrides, and random smooth mode.
+- **Smart Audio Breath & Loudness Polish (New in v2.0.0)**: Automatic music ducking around clip audio peaks and per-clip loudness normalization, alongside separate volume sliders for music, original audio, and SFX.
+- **Living Edit Recipe (`.ecmix`) & Autosave (New in v2.0.0)**: Save and reopen complete montage projects (clips, order, per-cut transitions, Impact FX, music, framing, and lyrics cues) via native OS file dialogs, with automatic background session autosave.
+- **EventCut Studio Handoff & Auto-FX Peaks (New in v2.0.0)**: One-click import of recently exported clips from **EventCut Studio** together with their detected **Action DNA** peaks, plus **Auto-FX in peaks** to automatically place Impact FX on key action moments without overwriting manual edits.
+- **Hardware GPU Encoding (New in v2.0.0)**: Auto-detects **NVIDIA NVENC**, **AMD AMF**, and **Intel QSV** (with safe CPU fallback) for fast compilation rendering and displays the active encoder directly in the top bar.
+- **Kinetic Song Lyrics & AI Auto-Sync (Upgraded in v2.0.0)**: Automatically transcribe and word-sync vocals from your background music track locally via `faster-whisper` (now with **CUDA GPU acceleration**, automatic `large-v3-turbo` on GPU / `small` on CPU model selection, background async transcription jobs, hallucination filtering, and full-track content-hash caching), or paste/edit manual timestamps (`LRC`, `SRT`, or `start-end | text`). Includes **7 typography & blend styles** (*Text Cutout*, *Light Drift*, *Kinetic Bold*, *Neon Glow*, *Glass Cinema*, *Karaoke Highlight*, *Minimal Clean*), 3 screen positions, 7 accent colors, text scale, timing sync offset, and language selection (`Auto` / `EN` / `PL`).
+- **Impact FX & SFX Studio**: Add frame-accurate point effects directly inside the clip preview modal (with clickable `(X, Y)` targeting on the video frame, `±1 frame` stepping, and instant single-clip FX preview): *Combo Super Impact*, *Anamorphic Lens Flare*, *Punch Zoom + Camera Shake*, *Shockwave Ring + RGB Split*, *RGB Chromatic Glitch*, and *Micro Slow-Mo / Hitstop* — paired with built-in synthesized stereo SFX and a dedicated SFX volume slider.
+- **Zero-Copy Batch Import & Refreshed Timeline UI**: Select multiple video files or entire local folders via native OS dialogs without copying files (Drag & Drop also supported), with auto-generated thumbnails, preview modal, drag & drop reordering, A–Z / duration sorting, random shuffle, and automatic workspace cache cleanup.
+- **Mixed Aspect Ratios & Large Batch Safe**: `16:9` (1080p/720p), `9:16` (Reels/Shorts/TikTok), `1:1`, or `Match first clip`, with *ActionLock Smart Follow*, *Blurred BG*, *Fill (Crop)*, and *Black bars* fit modes. Automatically renders in intermediate batches when compiling > 12 clips to keep RAM usage low.
 
 ### FAQ (English)
 
@@ -63,7 +66,7 @@ No. Folder import only reads your clips directly from disk without copying them.
 <details>
 <summary><strong>Can I combine vertical (9:16) and horizontal (16:9) clips in one compilation?</strong></summary>
 
-Yes. Choose your target output format (`16:9`, `9:16`, `1:1`, or `Auto`) and pick a fit mode: **Blurred BG** (fills the sides with a blurred version of the clip), **Fill (Crop)**, or **Black bars**.
+Yes. Choose your target output format (`16:9`, `9:16`, `1:1`, or `Auto`) and pick a fit mode: **ActionLock Smart Follow** (tracks motion & action automatically with smooth gimbal-like panning), **Blurred BG** (fills the sides with a blurred version of the clip), **Fill (Crop)**, or **Black bars**.
 </details>
 
 <details>
@@ -94,17 +97,20 @@ All rendered compilations are saved in the `output/` folder inside the project d
 ### Uruchomienie (Windows)
 1. Pobierz repozytorium (**Code → Download ZIP**) i rozpakuj albo sklonuj przez `git clone https://github.com/PHPSmoker/Video-Montage.git`.
 2. Kliknij dwukrotnie **`start.bat`**.
-3. Przy pierwszym uruchomieniu skrypt pobierze wszystko automatycznie i otworzy aplikację w przeglądarce pod adresem `http://127.0.0.1:8765`.
+3. Przy pierwszym uruchomieniu skrypt pobierze wszystko automatycznie i otworzy aplikację w przeglądarce pod adresem `http://127.0.0.1:8775`.
 
 ### Najważniejsze funkcje
-- **Masowe dodawanie klipów**: Drag & Drop wielu filmów naraz **lub** błyskawiczne wczytanie całego folderu z dysku bez kopiowania.
-- **Podgląd i kolejność**: miniatury, podgląd każdego klipu w oknie modalnym, zmiana kolejności metodą Drag & Drop, sortowanie A–Z / po czasie oraz losowanie kolejności.
-- **Ponad 30 przejść wideo (`xfade`)**: tryb *Losowe przejścia*, regulacja czasu przejścia oraz opcja nadpisania przejścia na konkretnym cięciu.
-- **Kinetyczne napisy piosenki / Kinetic Lyrics (Nowość w v1.2.0)**: automatyczne, lokalne rozpoznawanie i synchronizacja słów z podkładu muzycznego przez `faster-whisper` (z cache'owaniem wyników) **lub** ręczne wklejenie/edycja timestampów (`LRC`, `SRT` lub `start-end | tekst`) przed renderem. Do wyboru **7 stylów napisów** (*Text Cutout* — ciemny kadr i naturalny kolor klipu w wielkich przesuwających się literach, *Light Drift* z trybem Screen, *Kinetic Bold*, *Neon Glow*, *Glass Cinema*, *Karaoke Highlight*, *Minimal Clean*), 3 pozycje na ekranie, 7 kolorów akcentu, rozmiar tekstu, przesunięcie synchronizacji (offset) i wybór języka (`Auto` / `EN` / `PL`).
-- **Efekty uderzenia Impact FX & SFX (v1.1.0)**: dodawanie efektów punktowych w podglądzie klipu z dokładnością co do 1 klatki, klikalnym celownikiem `(X, Y)` bezpośrednio na kadrze oraz szybkim podglądem pojedynczego klipu z efektami: *Combo (Rozbłysk + Punch + Fala)*, *Rozbłysk / Lens Flare*, *Punch Zoom + Camera Shake*, *Fala uderzeniowa + RGB Split*, *RGB Split / Glitch* oraz *Micro Slow-Mo / Hitstop* — wraz z wbudowanymi dźwiękami SFX (*Whoosh → Bass Boom*, *Bass Boom*, *Impact Punch*, *Neon Energy Burst*, *Slow-Mo Bass Dive*) i osobnym suwakiem głośności SFX.
-- **Jeden długi podkład muzyczny**: ciągła ścieżka przez całą kompilację z automatycznym zapętleniem, wyborem sekundy startu, fade-in/out oraz osobną głośnością podkładu i oryginalnego audio klipów.
-- **Formaty `16:9`, `9:16`, `1:1` i `Auto`** z dopasowaniem *Rozmyte tło (Blur)*, *Wypełnij (Crop)* oraz *Czarne pasy*.
-- **Przełącznik języka `PL | EN`** w prawym górnym rogu.
+- **ActionLock Framing — inteligentne śledzenie akcji 9:16 / 1:1 (Nowość w v2.0.0)**: W 100% lokalny, bezmodelowy silnik CV-DSP (`framing_engine.py`, czysty NumPy + FFmpeg) z tłumieniem statycznego HUD-u, kotwicami ze szczytów akcji / Impact FX, płynnym wygładzaniem jak na gimbalu i cache'owaniem na dysku.
+- **RhythmDNA — analiza BPM, bitów i dropów muzyki (Nowość w v2.0.0)**: Lokalny 3-pasmowy silnik DSP (`music_dsp.py`) wykrywający tempo, siatkę bitów, mocne akcenty, strefy wokalu i dropy — z automatycznym **Beat Sync** (przycinanie końcówek klipów do bitu) i podpowiedzią startu utworu pod kulminację.
+- **Autorskie przejścia optyczne (Organic Optical Cuts) + Whoosh SFX (Nowość w v2.0.0)**: 3 autorskie przejścia optyczne (*Luma Dissolve*, *Shutter Breath*, *Inertia Whip*) obok 30+ klasycznych przejść `xfade`, opcjonalny dźwięk przejścia *Whoosh*, tryb *Losowe przejścia* oraz nadpisywanie przejść na konkretnym cięciu.
+- **Smart Audio Breath i wyrównywanie głośności (Nowość w v2.0.0)**: Inteligentne ściszanie muzyki pod momentami akcji/mowy w klipach (*ducking*) oraz normalizacja głośności klipów.
+- **Projekty Living Edit Recipe (`.ecmix`) i auto-zapis (Nowość w v2.0.0)**: Zapisywanie i ponowne otwieranie całych projektów montażowych (klipy, kolejność, przejścia, Impact FX, muzyka, kadrowanie i napisy) przez natywne okna systemowe oraz automatyczny zapis sesji w tle.
+- **Handoff z EventCut Studio + Auto-FX w szczytach akcji (Nowość w v2.0.0)**: Wczytywanie 1 kliknięciem świeżo przyciętych klipów z **EventCut Studio** wraz z wykrytymi momentami akcji (**Action DNA**) oraz przycisk **Auto-FX w szczytach** automatycznie nakładający Impact FX na kluczowe piki.
+- **Sprzętowe kodowanie GPU (Nowość w v2.0.0)**: Automatyczne wykrywanie **NVIDIA NVENC**, **AMD AMF** i **Intel QSV** (z bezpiecznym fallbackiem na CPU) oraz podgląd aktywnego enkodera na pasku aplikacji.
+- **Kinetyczne napisy piosenki / Kinetic Lyrics (Ulepszone w v2.0.0)**: Lokalne rozpoznawanie i synchronizacja słów przez `faster-whisper` (teraz z **akceleracją CUDA GPU**, automatycznym wyborem `large-v3-turbo` na GPU / `small` na CPU, zadaniami w tle, filtrem halucynacji i cache całego utworu) lub ręczne `LRC`/`SRT`/`start-end | tekst` w **7 stylach napisów** (*Text Cutout*, *Light Drift*, *Kinetic Bold*, *Neon Glow*, *Glass Cinema*, *Karaoke Highlight*, *Minimal Clean*).
+- **Efekty uderzenia Impact FX & SFX**: Dodawanie efektów punktowych w podglądzie klipu z dokładnością co do 1 klatki, klikalnym celownikiem `(X, Y)` i szybkim podglądem pojedynczego klipu (*Combo*, *Lens Flare*, *Punch Zoom + Shake*, *Shockwave + RGB Split*, *RGB Glitch*, *Micro Slow-Mo / Hitstop*) wraz z syntezowanymi dźwiękami SFX i osobnym suwakiem głośności.
+- **Masowy import zero-copy i odświeżony interfejs**: Natywne okna wyboru plików i folderów z dysku bez kopiowania, Drag & Drop, miniatury, zmiana kolejności, sortowanie A–Z / po czasie, losowanie oraz automatyczne czyszczenie cache roboczego.
+- **Formaty `16:9`, `9:16`, `1:1` i `Auto`** z dopasowaniem *ActionLock Smart Follow*, *Rozmyte tło (Blur)*, *Wypełnij (Crop)* oraz *Czarne pasy*, + automatyczny batching powyżej 12 klipów i przełącznik `PL | EN`.
 
 ### FAQ (Polski)
 
@@ -134,7 +140,7 @@ Nie. Import z folderu tylko odczytuje pliki bez ich kopiowania. Kliknięcie `✕
 <details>
 <summary><strong>Czy mogę łączyć w jednym filmie klipy pionowe (9:16) i poziome (16:9)?</strong></summary>
 
-Tak. Wybierz docelowy format (`16:9`, `9:16`, `1:1` lub `Auto`) oraz tryb dopasowania: **Rozmyte tło**, **Wypełnij (Crop)** albo **Czarne pasy**.
+Tak. Wybierz docelowy format (`16:9`, `9:16`, `1:1` lub `Auto`) oraz tryb dopasowania: **ActionLock Smart Follow** (inteligentnie śledzi akcję z płynnym ruchem kamery), **Rozmyte tło**, **Wypełnij (Crop)** albo **Czarne pasy**.
 </details>
 
 <details>
@@ -160,9 +166,9 @@ W folderze `output/` w katalogu projektu. Gotowy film możesz też od razu obejr
 ## 🧩 Related Projects / Ekosystem AI Video Studio
 
 **Video Montage Studio (`Video-Montage`)** works standalone and also powers the local AI video editing ecosystem:
-- ✂️ **[EventCut Studio (`Video-Trimmer`)](https://github.com/PHPSmoker/Video-Trimmer)** — lossless & frame-exact batch video trimmer (great for prepping clips before montage).
-- 🎞️ **[Video Montage Studio (`Video-Montage`)](https://github.com/PHPSmoker/Video-Montage)** *(this repo)* — compilation builder with 30+ `xfade` transitions, **Impact FX & SFX**, **AI Kinetic Song Lyrics**, and continuous background music.
-- 🤖 **[AI Video Director MCP (`Video-Director-MCP`)](https://github.com/PHPSmoker/Video-Director-MCP)** — local MCP server & AI Director skill that connects both apps so an AI agent can watch storyboards, detect highlights, trim clips, and render finished edits automatically.
+- ✂️ **[EventCut Studio (`Video-Trimmer`)](https://github.com/PHPSmoker/Video-Trimmer)** — lossless, Smart Cut & GPU-accelerated batch video trimmer with 1-click handoff straight into Video Montage Studio.
+- 🎞️ **[Video Montage Studio (`Video-Montage`)](https://github.com/PHPSmoker/Video-Montage)** *(this repo)* — compilation builder with **ActionLock Smart Framing**, **RhythmDNA beat sync**, **Organic Optical Cuts**, `.ecmix` project recipes, **Impact FX & SFX**, **AI Kinetic Song Lyrics**, GPU encoding, and continuous background music.
+- 🤖 **[AI Video Director MCP (`Video-Director-MCP`)](https://github.com/PHPSmoker/Video-Director-MCP)** — local MCP server, AI Director skill & Social Media Trends specialist that connects both apps so an AI agent can detect highlights, inspect storyboards, trim clips, and render finished edits automatically.
 
 ---
 

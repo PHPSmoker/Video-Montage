@@ -8,6 +8,8 @@ __pycache__/
 *.pyd
 
 # Runtime uploads, thumbnails, rendered outputs
+.studio_port.json
+.studio_handoff.json
 workspace/
 output/
 *.mp4
