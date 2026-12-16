@@ -821,7 +821,7 @@ async def _lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Video Montage Studio", version="2.0.0", lifespan=_lifespan)
+app = FastAPI(title="Video Montage Studio", version="2.0.1", lifespan=_lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
