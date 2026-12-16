@@ -180,15 +180,16 @@ def _launch_server(args: argparse.Namespace) -> None:
     _write_port_file(port, url)
     atexit.register(_cleanup_port_file)
 
-    print("=" * 56)
-    print("  Video Montage Studio — Montaz kompilacji wideo")
-    print(f"  Adres lokalny / Local URL: {url}")
+    print("=" * 60)
+    print("  Video Montage Studio — Local Video Compilation Builder")
+    print(f"  Local URL / Adres: {url}")
     if os.environ.get("MONTAGE_INITIAL_DIR"):
         print(f"  Import folder: {os.environ['MONTAGE_INITIAL_DIR']}")
     if os.environ.get("MONTAGE_INITIAL_RECIPE"):
         print(f"  Import recipe: {os.environ['MONTAGE_INITIAL_RECIPE']}")
+    print("  Close this window to stop the app server.")
     print("  Zamknij to okno, aby wylaczyc serwer aplikacji.")
-    print("=" * 56)
+    print("=" * 60)
 
     no_browser = args.no_browser or os.environ.get("MONTAGE_NO_BROWSER") == "1"
     if not no_browser:

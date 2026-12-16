@@ -19,6 +19,7 @@ DIALOG_TEXTS = {
         "ecmix_files": "Projekty Video Montage (.ecmix)",
         "save_ecmix_title": "Zapisz projekt montażu (.ecmix)",
         "open_ecmix_title": "Otwórz projekt montażu (.ecmix)",
+        "default_ecmix_name": "projekt.ecmix",
         "all_files": "Wszystkie pliki",
         "folder_title": "Wybierz folder z filmami do montażu",
     },
@@ -30,6 +31,7 @@ DIALOG_TEXTS = {
         "ecmix_files": "Video Montage Projects (.ecmix)",
         "save_ecmix_title": "Save montage project (.ecmix)",
         "open_ecmix_title": "Open montage project (.ecmix)",
+        "default_ecmix_name": "project.ecmix",
         "all_files": "All files",
         "folder_title": "Select folder with video clips",
     },
@@ -117,7 +119,7 @@ def _pick_via_tkinter(
                 parent=root,
                 title=custom_title or txt["save_ecmix_title"],
                 initialdir=initial_dir,
-                initialfile=default_name or "projekt.ecmix",
+                initialfile=default_name or txt.get("default_ecmix_name", "projekt.ecmix"),
                 defaultextension=".ecmix",
                 filetypes=[
                     (txt["ecmix_files"], "*.ecmix"),
@@ -192,7 +194,7 @@ def _pick_via_powershell(
     elif mode == "save_ecmix":
         env["MS_TITLE"] = custom_title or txt["save_ecmix_title"]
         env["MS_FILTER"] = f"{txt['ecmix_files']}|*.ecmix|{txt['all_files']}|*.*"
-        env["MS_DEFAULT_NAME"] = default_name or "projekt.ecmix"
+        env["MS_DEFAULT_NAME"] = default_name or txt.get("default_ecmix_name", "projekt.ecmix")
         ps = (
             utf8_prefix
             + "$d = New-Object System.Windows.Forms.SaveFileDialog; "
@@ -296,15 +298,16 @@ def pick_audio_file(
 def pick_save_ecmix_file(
     title: str | None = None,
     initial_dir: str | None = None,
-    default_name: str = "projekt.ecmix",
+    default_name: str | None = None,
     lang: str = "pl",
 ) -> str | None:
+    resolved_default = default_name or ("project.ecmix" if lang == "en" else "projekt.ecmix")
     res = run_dialog_subprocess(
         "save_ecmix",
         title=title,
         initial_dir=initial_dir,
         lang=lang,
-        default_name=default_name,
+        default_name=resolved_default,
     )
     return str(res) if res else None
 
@@ -328,8 +331,12 @@ def main() -> None:
 
     try:
         result = _pick_via_tkinter(mode, txt, initial_dir, custom_title, default_name)
-    except Exception:
-        result = _pick_via_powershell(mode, txt, initial_dir, custom_title, default_name)
+    except Exception as exc:
+        if os.name == "nt":
+            result = _pick_via_powershell(mode, txt, initial_dir, custom_title, default_name)
+        else:
+            print(f"Native file dialog unavailable on {sys.platform} (tkinter missing): {exc}", file=sys.stderr)
+            sys.exit(1)
 
     print(json.dumps(result, ensure_ascii=False))
 

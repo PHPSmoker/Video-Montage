@@ -12,6 +12,8 @@ __pycache__/
 .studio_handoff.json
 workspace/
 output/
+dist/
+*.ecmix
 *.mp4
 *.mov
 *.mkv
@@ -22,6 +24,8 @@ output/
 
 # Optional local FFmpeg binaries (download separately or add to PATH)
 bin/*.exe
+bin/ffmpeg
+bin/ffprobe
 
 # OS / IDE
 .DS_Store

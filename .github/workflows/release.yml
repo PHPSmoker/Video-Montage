@@ -1,0 +1,72 @@
+name: Build & Publish Release ZIP
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "[0-9].*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (defaults to current ref name, e.g. v2.0.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-zip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=Video-Montage-Studio-${TAG}-Windows.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Package clean Windows release ZIP
+        shell: bash
+        run: |
+          mkdir -p dist
+          STAGE="dist/Video-Montage-Studio"
+          mkdir -p "$STAGE"
+          rsync -a \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='.venv' \
+            --exclude='.tools' \
+            --exclude='venv' \
+            --exclude='docs' \
+            --exclude='output' \
+            --exclude='workspace' \
+            --exclude='dist' \
+            --exclude='__pycache__' \
+            --exclude='*.pyc' \
+            --exclude='*.pyo' \
+            --exclude='*.ecmix' \
+            --exclude='bin/*.exe' \
+            --exclude='bin/ffmpeg' \
+            --exclude='bin/ffprobe' \
+            --exclude='.studio_port.json' \
+            --exclude='.studio_handoff.json' \
+            --exclude='.DS_Store' \
+            --exclude='Thumbs.db' \
+            ./ "$STAGE/"
+          (cd dist && zip -r "${{ steps.meta.outputs.zip_name }}" "Video-Montage-Studio")
+          ls -lh "dist/${{ steps.meta.outputs.zip_name }}"
+
+      - name: Attach ZIP to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          files: dist/${{ steps.meta.outputs.zip_name }}
+          generate_release_notes: true

@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -25,6 +26,8 @@ from typing import Any, Callable
 
 from ffmpeg_utils import BASE_DIR, SUBPROCESS_FLAGS, find_ffmpeg_binaries, probe_audio
 
+logger = logging.getLogger(__name__)
+
 LYRICS_CACHE_DIR = BASE_DIR / "workspace" / "lyrics_cache"
 LYRICS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 LYRICS_CACHE_VERSION = "v4"
@@ -33,7 +36,38 @@ _WHISPER_LOCK = threading.Lock()
 _WHISPER_MODELS: dict[tuple[str, str, str], Any] = {}
 _CUDA_READY: bool | None = None
 _CUDA_DLL_DIRS_ADDED: bool = False
+_CUDA_DLL_DIR_HANDLES: list[Any] = []
 _VALID_WHISPER_SIZES = ("tiny", "base", "small", "medium", "large-v3", "large-v3-turbo")
+
+_WHISPER_MODEL_SIZES: dict[str, str] = {
+    "tiny": "~75 MB",
+    "tiny.en": "~75 MB",
+    "base": "~145 MB",
+    "base.en": "~145 MB",
+    "small": "~480 MB",
+    "small.en": "~480 MB",
+    "medium": "~1.5 GB",
+    "medium.en": "~1.5 GB",
+    "large-v2": "~3.0 GB",
+    "large-v3": "~3.0 GB",
+    "large-v3-turbo": "~1.6 GB",
+    "turbo": "~1.6 GB",
+}
+
+_WHISPER_MODEL_REPOS_FALLBACK: dict[str, str] = {
+    "tiny": "Systran/faster-whisper-tiny",
+    "tiny.en": "Systran/faster-whisper-tiny.en",
+    "base": "Systran/faster-whisper-base",
+    "base.en": "Systran/faster-whisper-base.en",
+    "small": "Systran/faster-whisper-small",
+    "small.en": "Systran/faster-whisper-small.en",
+    "medium": "Systran/faster-whisper-medium",
+    "medium.en": "Systran/faster-whisper-medium.en",
+    "large-v2": "Systran/faster-whisper-large-v2",
+    "large-v3": "Systran/faster-whisper-large-v3",
+    "large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+    "turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+}
 
 LYRICS_STYLES: list[dict[str, Any]] = [
     {
@@ -165,7 +199,7 @@ def is_whisper_available() -> bool:
 
 def ensure_whisper_installed() -> bool:
     """Sprawdza dostępność faster-whisper bez uruchamiania cichego `pip install` w runtime HTTP.
-    Instalacją zależności zajmuje się `start.bat` przy starcie aplikacji."""
+    Instalacją zależności zajmuje się `START.bat` przy starcie aplikacji."""
     return is_whisper_available()
 
 
@@ -328,20 +362,52 @@ def _register_venv_cuda_dll_dirs() -> None:
     nvidia_root = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
     if not nvidia_root.is_dir():
         return
-    for sub in ("cublas/bin", "cudnn/bin", "cuda_runtime/bin"):
+
+    candidate_dirs: list[Path] = []
+    for sub in ("cublas/bin", "cudnn/bin", "cuda_runtime/bin", "cuda_nvrtc/bin"):
         d = nvidia_root / sub
         if d.is_dir():
-            try:
-                os.add_dll_directory(str(d))
-            except Exception:
-                pass
-            ds = str(d)
-            if ds not in os.environ.get("PATH", ""):
-                os.environ["PATH"] = ds + os.pathsep + os.environ.get("PATH", "")
+            candidate_dirs.append(d)
+    try:
+        for child in nvidia_root.iterdir():
+            bin_dir = child / "bin"
+            if bin_dir.is_dir() and bin_dir not in candidate_dirs:
+                candidate_dirs.append(bin_dir)
+    except OSError:
+        pass
+
+    current_path = os.environ.get("PATH", "")
+    path_parts = [p.lower() for p in current_path.split(os.pathsep) if p]
+    for d in candidate_dirs:
+        ds = str(d)
+        try:
+            handle = os.add_dll_directory(ds)
+            _CUDA_DLL_DIR_HANDLES.append(handle)
+        except Exception:
+            pass
+        if ds.lower() not in path_parts:
+            current_path = ds + os.pathsep + current_path
+            path_parts.append(ds.lower())
+    os.environ["PATH"] = current_path
+
+
+def _probe_win_dll(dll_name: str) -> bool:
+    """Bezpiecznie sprawdza, czy wymagana biblioteka CUDA/cuDNN DLL daje się załadować na Windows."""
+    try:
+        ctypes.WinDLL(dll_name)
+        return True
+    except OSError:
+        pass
+    try:
+        # winmode=0 uwzględnia też systemowy PATH (np. CUDA Toolkit zainstalowany globalnie)
+        ctypes.WinDLL(dll_name, winmode=0)
+        return True
+    except OSError:
+        return False
 
 
 def _is_cuda_whisper_ready() -> bool:
-    """Jednorazowy pre-check CUDA + cublas64_12.dll (w tym z .venv) na Windows, żeby uniknąć podwójnego ładowania modelu."""
+    """Jednorazowy pre-check CUDA + cublas/cudnn DLL (w tym z .venv) na Windows, żeby uniknąć crashy i zbędnego pobierania 1.6 GB."""
     global _CUDA_READY
     if _CUDA_READY is not None:
         return _CUDA_READY
@@ -352,14 +418,28 @@ def _is_cuda_whisper_ready() -> bool:
         if ctranslate2.get_cuda_device_count() <= 0:
             _CUDA_READY = False
             return False
-    except Exception:
+    except Exception as exc:
+        logger.info("Whisper CUDA niedostępna (%s) — używam trybu CPU (int8).", exc)
         _CUDA_READY = False
         return False
 
     if os.name == "nt":
-        try:
-            ctypes.WinDLL("cublas64_12.dll")
-        except OSError:
+        if not _probe_win_dll("cublas64_12.dll"):
+            logger.info(
+                "Whisper CUDA niedostępna (brak cublas64_12.dll — opcjonalne pakiety CUDA pominięte) — "
+                "automatyczny fallback na CPU (int8, model small)."
+            )
+            _CUDA_READY = False
+            return False
+
+        # CTranslate2 >= 4.5 wymaga również cuDNN 9 (lub 8 w starszych buildach) przy transkrypcji Whisper
+        has_cudnn_ops = _probe_win_dll("cudnn_ops64_9.dll") or _probe_win_dll("cudnn_ops_infer64_8.dll")
+        has_cudnn_cnn = _probe_win_dll("cudnn_cnn64_9.dll") or _probe_win_dll("cudnn_cnn_infer64_8.dll")
+        if not (has_cudnn_ops and has_cudnn_cnn):
+            logger.info(
+                "Whisper CUDA niedostępna (brak bibliotek cuDNN: cudnn_ops64_9.dll / cudnn_cnn64_9.dll) — "
+                "automatyczny fallback na CPU (int8, model small)."
+            )
             _CUDA_READY = False
             return False
 
@@ -375,35 +455,208 @@ def _resolve_whisper_model_size(requested: str | None) -> str:
     return "large-v3-turbo" if _is_cuda_whisper_ready() else "small"
 
 
+def _resolve_whisper_repo_id(model_size: str) -> str | None:
+    """Mapuje nazwę modelu Whisper (np. 'large-v3-turbo', 'small') na identyfikator repozytorium HuggingFace."""
+    raw = (model_size or "").strip()
+    if not raw:
+        return None
+    if "/" in raw:
+        return raw
+    size = _resolve_whisper_model_size(raw) if raw.lower() == "auto" else raw.lower()
+    try:
+        from faster_whisper import utils as fw_utils
+
+        models_map = getattr(fw_utils, "_MODELS", None)
+        if isinstance(models_map, dict) and size in models_map:
+            return str(models_map[size])
+    except Exception:
+        pass
+    return _WHISPER_MODEL_REPOS_FALLBACK.get(size)
+
+
+def _get_whisper_model_size_label(model_size: str) -> str:
+    """Zwraca orientacyjny rozmiar modelu do wyświetlenia w komunikacie pobierania (np. '~1.6 GB')."""
+    raw = (model_size or "").strip().lower()
+    size = _resolve_whisper_model_size(raw) if raw in ("", "auto") else raw
+    return _WHISPER_MODEL_SIZES.get(size, "")
+
+
+def _get_hf_hub_cache_dir() -> Path:
+    """Wyznacza standardowy katalog cache HuggingFace Hub bez twardej zależności od wnętrzności biblioteki."""
+    env_hub = os.environ.get("HF_HUB_CACHE", "").strip()
+    if env_hub:
+        return Path(env_hub).expanduser()
+    env_home = os.environ.get("HF_HOME", "").strip()
+    if env_home:
+        return Path(env_home).expanduser() / "hub"
+    xdg_cache = os.environ.get("XDG_CACHE_HOME", "").strip()
+    if xdg_cache:
+        return Path(xdg_cache).expanduser() / "huggingface" / "hub"
+    return Path.home() / ".cache" / "huggingface" / "hub"
+
+
+def _is_whisper_model_cached(model_size: str) -> bool:
+    """
+    Bezpiecznie sprawdza, czy dany model faster-whisper jest już lokalnie pobrany (RAM / lokalna ścieżka / cache HF).
+    Nigdy nie rzuca wyjątków i nie wymaga dodatkowych zależności.
+    """
+    try:
+        raw = (model_size or "").strip()
+        if not raw:
+            return False
+        size = _resolve_whisper_model_size(raw) if raw.lower() == "auto" else raw
+
+        # 1. Już załadowany w pamięci procesu
+        if any(k[0] == size for k in _WHISPER_MODELS):
+            return True
+
+        # 2. Lokalna ścieżka katalogu z modelem CTranslate2
+        local_dir = Path(size)
+        if local_dir.is_dir() and (local_dir / "model.bin").is_file():
+            return True
+
+        repo_id = _resolve_whisper_repo_id(size)
+        if not repo_id:
+            return False
+
+        # 3. Oficjalny check przez huggingface_hub.try_to_load_from_cache (bez dostępu do sieci)
+        try:
+            from huggingface_hub import try_to_load_from_cache
+
+            model_bin = try_to_load_from_cache(repo_id=repo_id, filename="model.bin")
+            if isinstance(model_bin, (str, os.PathLike)):
+                model_path = Path(model_bin)
+                if model_path.is_file() and model_path.stat().st_size > 0:
+                    cfg_hit = try_to_load_from_cache(repo_id=repo_id, filename="config.json")
+                    if isinstance(cfg_hit, (str, os.PathLike)) and Path(cfg_hit).is_file():
+                        return True
+            return False
+        except Exception:
+            pass
+
+        # 4. Fallback bez huggingface_hub: bezpośredni skan standardowego cache HF
+        repo_folder = _get_hf_hub_cache_dir() / f"models--{repo_id.replace('/', '--')}" / "snapshots"
+        if repo_folder.is_dir():
+            for snap in repo_folder.iterdir():
+                if not snap.is_dir():
+                    continue
+                bin_f = snap / "model.bin"
+                cfg_f = snap / "config.json"
+                if bin_f.is_file() and cfg_f.is_file() and bin_f.stat().st_size > 0:
+                    return True
+        return False
+    except Exception:
+        return False
+
+
+def _format_model_download_message(model_size: str, ui_lang: str | None = None) -> str:
+    """Buduje jasny, uczciwy komunikat o jednorazowym pobieraniu wag modelu z HuggingFace."""
+    size_label = _get_whisper_model_size_label(model_size)
+    model_desc = f"{model_size}, {size_label}" if size_label else model_size
+    if (ui_lang or "").strip().lower() == "en":
+        return (
+            f"One-time Whisper AI model download ({model_desc}) — "
+            f"may take 1–3 min, next time it loads instantly from disk..."
+        )
+    return (
+        f"Jednorazowe pobieranie modelu AI Whisper ({model_desc}) — "
+        f"może potrwać 1–3 min, następnym razem startuje natychmiastowo z dysku..."
+    )
+
+
 def _whisper_cpu_threads() -> int:
     return min(8, os.cpu_count() or 4)
 
 
-def _get_whisper_model(model_size: str) -> tuple[Any, str]:
-    """Ładuje (i buforuje w pamięci) model faster-whisper; wykonuje jednorazowy pre-check CUDA, inaczej od razu CPU int8."""
+def _prepare_whisper_model_files(
+    size: str,
+    progress_cb: Callable[[str, int, str], None] | None = None,
+    pct_download: int = 38,
+    pct_load: int = 45,
+    ui_lang: str | None = None,
+) -> None:
+    """
+    Sprawdza cache modelu przed ładowaniem:
+    - jeśli modelu nie ma lokalnie, raportuje etap 'model_download' (widoczny w UI z rozmiarem i ETA 1–3 min)
+      i pobiera wagi przez faster_whisper.utils.download_model, a następnie przechodzi do 'model';
+    - jeśli model jest już w cache, od razu raportuje etap 'model'.
+    """
+    cached = _is_whisper_model_cached(size)
+    if not cached:
+        msg = _format_model_download_message(size, ui_lang=ui_lang)
+        logger.info("[Whisper] %s", msg)
+        if progress_cb:
+            progress_cb("model_download", pct_download, msg)
+        try:
+            from faster_whisper import utils as fw_utils
+
+            dl_fn = getattr(fw_utils, "download_model", None)
+            if callable(dl_fn):
+                dl_fn(size)
+        except Exception as exc:
+            # Jeśli wstępny download_model zgłosi problem, WhisperModel podejmie standardową próbę lub zwróci czytelny błąd
+            logger.debug("Wstępne pobranie modelu %s przez download_model nie powiodło się: %s", size, exc)
+
+    if progress_cb:
+        progress_cb("model", pct_load, f"Ładowanie modelu Whisper ({size})...")
+
+
+def _get_whisper_model(
+    model_size: str,
+    progress_cb: Callable[[str, int, str], None] | None = None,
+    pct_download: int = 38,
+    pct_load: int = 45,
+    ui_lang: str | None = None,
+) -> tuple[Any, str, str]:
+    """
+    Ładuje (i buforuje w pamięci) model faster-whisper; wykonuje jednorazowy pre-check CUDA,
+    w przeciwnym razie bezpiecznie używa CPU int8 (z raportowaniem jednorazowego pobierania modelu).
+    Zwraca: (model, device_name, active_model_size).
+    """
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from faster_whisper import WhisperModel
 
+    is_auto = (model_size or "auto").strip().lower() == "auto"
     size = _resolve_whisper_model_size(model_size)
     with _WHISPER_LOCK:
         use_cuda = _is_cuda_whisper_ready()
         if use_cuda:
             cuda_key = (size, "cuda", "float16")
             if cuda_key in _WHISPER_MODELS:
-                return _WHISPER_MODELS[cuda_key], "cuda"
+                return _WHISPER_MODELS[cuda_key], "cuda", size
+            _prepare_whisper_model_files(
+                size=size,
+                progress_cb=progress_cb,
+                pct_download=pct_download,
+                pct_load=pct_load,
+                ui_lang=ui_lang,
+            )
             try:
                 model = WhisperModel(size, device="cuda", compute_type="float16")
                 _WHISPER_MODELS[cuda_key] = model
-                return model, "cuda"
-            except Exception:
+                return model, "cuda", size
+            except Exception as exc:
                 global _CUDA_READY
                 _CUDA_READY = False
-                if (model_size or "auto").strip().lower() == "auto":
+                logger.warning(
+                    "[Whisper] Nie udało się załadować modelu %s na CUDA (%s) — "
+                    "automatyczny fallback na CPU (int8).",
+                    size,
+                    exc,
+                )
+                if is_auto:
                     size = "small"
 
         cpu_key = (size, "cpu", "int8")
         if cpu_key in _WHISPER_MODELS:
-            return _WHISPER_MODELS[cpu_key], "cpu"
+            return _WHISPER_MODELS[cpu_key], "cpu", size
+        _prepare_whisper_model_files(
+            size=size,
+            progress_cb=progress_cb,
+            pct_download=pct_download,
+            pct_load=pct_load,
+            ui_lang=ui_lang,
+        )
         model = WhisperModel(
             size,
             device="cpu",
@@ -411,7 +664,7 @@ def _get_whisper_model(model_size: str) -> tuple[Any, str]:
             cpu_threads=_whisper_cpu_threads(),
         )
         _WHISPER_MODELS[cpu_key] = model
-        return model, "cpu"
+        return model, "cpu", size
 
 
 def _load_wav_float32_mono(wav_path: Path) -> Any:
@@ -432,18 +685,18 @@ def _run_whisper_transcribe(
     progress_cb: Callable[[str, int, str], None] | None = None,
     pct_start: int = 55,
     pct_end: int = 95,
+    ui_lang: str | None = None,
 ) -> tuple[list[LyricWord], str]:
     """Wykonuje transkrypcję z word_timestamps=True, vad_filter=False (bez wycinania śpiewu), beam_size=5 i płynnym progresem."""
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
-    from faster_whisper import WhisperModel
 
     audio_arr = _load_wav_float32_mono(wav_path)
     audio_dur = max(1.0, len(audio_arr) / 16000.0)
 
-    def _exec(model_obj: Any, device_name: str) -> tuple[list[LyricWord], str]:
+    def _exec(model_obj: Any, device_name: str, active_size: str) -> tuple[list[LyricWord], str]:
         last_pct = pct_start
         if progress_cb:
-            progress_cb("transcribe", pct_start, f"Rozpoznawanie słów Whisper ({model_size}, {device_name.upper()})...")
+            progress_cb("transcribe", pct_start, f"Rozpoznawanie słów Whisper ({active_size}, {device_name.upper()})...")
         segments, info = model_obj.transcribe(
             audio_arr,
             language=(language or None),
@@ -505,29 +758,37 @@ def _run_whisper_transcribe(
         detected_lang = getattr(info, "language", "") or (language or "en")
         return words, detected_lang
 
-    resolved_size = _resolve_whisper_model_size(model_size)
-    if progress_cb:
-        progress_cb("model", min(45, pct_start), f"Ładowanie modelu Whisper ({resolved_size})...")
-    model, dev = _get_whisper_model(resolved_size)
+    pct_dl = min(38, pct_start)
+    pct_ld = min(48, pct_start)
+    model, dev, active_size = _get_whisper_model(
+        model_size,
+        progress_cb=progress_cb,
+        pct_download=pct_dl,
+        pct_load=pct_ld,
+        ui_lang=ui_lang,
+    )
     try:
-        return _exec(model, dev)
-    except Exception:
+        return _exec(model, dev, active_size)
+    except Exception as exc:
         if dev == "cuda":
             global _CUDA_READY
             _CUDA_READY = False
-            size = "small" if (model_size or "auto").strip().lower() == "auto" else resolved_size
+            logger.warning(
+                "[Whisper] Błąd CUDA podczas transkrypcji modelu %s (%s) — ponawiam bezpiecznie na CPU (int8).",
+                active_size,
+                exc,
+            )
+            fallback_req = "small" if (model_size or "auto").strip().lower() == "auto" else active_size
             with _WHISPER_LOCK:
-                _WHISPER_MODELS.pop((resolved_size, "cuda", "float16"), None)
-                cpu_key = (size, "cpu", "int8")
-                if cpu_key not in _WHISPER_MODELS:
-                    _WHISPER_MODELS[cpu_key] = WhisperModel(
-                        size,
-                        device="cpu",
-                        compute_type="int8",
-                        cpu_threads=_whisper_cpu_threads(),
-                    )
-                cpu_model = _WHISPER_MODELS[cpu_key]
-            return _exec(cpu_model, "cpu")
+                _WHISPER_MODELS.pop((active_size, "cuda", "float16"), None)
+            cpu_model, _cpu_dev, cpu_size = _get_whisper_model(
+                fallback_req,
+                progress_cb=progress_cb,
+                pct_download=pct_dl,
+                pct_load=pct_ld,
+                ui_lang=ui_lang,
+            )
+            return _exec(cpu_model, "cpu", cpu_size)
         raise
 
 
@@ -624,6 +885,7 @@ def transcribe_music_lyrics(
     prompt: str | None = None,
     use_cache: bool = True,
     progress_cb: Callable[[str, int, str], None] | None = None,
+    ui_lang: str | None = None,
 ) -> dict[str, Any]:
     """
     Rozpoznaje tekst piosenki z dokładnymi timestampami słów dla zadanego okna czasowego [music_start, music_start+duration].
@@ -637,7 +899,7 @@ def transcribe_music_lyrics(
     if not is_whisper_available():
         raise RuntimeError(
             "Pakiet faster-whisper nie jest zainstalowany w bieżącym środowisku Python. "
-            "Uruchom ponownie start.bat (pobiera wymagane dodatki automatycznie) lub użyj trybu ręcznego LRC/SRT."
+            "Uruchom ponownie START.bat (pobiera wymagane dodatki automatycznie) lub użyj trybu ręcznego LRC/SRT."
         )
 
     def _report(stage: str, pct: int, msg: str) -> None:
@@ -754,13 +1016,14 @@ def transcribe_music_lyrics(
             seg_pct_start = 55 + int((idx / total_missing) * 40)
             seg_pct_end = 55 + int(((idx + 1) / total_missing) * 40)
             rel_words, lang_out = _run_whisper_transcribe(
-                model_size=size_norm,
+                model_size=model_size,
                 wav_path=wav_path,
                 language=language,
                 prompt=prompt,
                 progress_cb=_report,
                 pct_start=seg_pct_start,
                 pct_end=seg_pct_end,
+                ui_lang=ui_lang,
             )
             if lang_out:
                 detected_lang = lang_out

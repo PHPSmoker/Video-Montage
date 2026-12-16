@@ -1350,17 +1350,18 @@
     try {
       const proj = collectProjectState();
       const rawOut = (els.outputNameInput.value || "").trim().replace(/\.mp4$/i, "");
+      const defaultEcmix = getLang() === "en" ? "project.ecmix" : "projekt.ecmix";
       const res = await apiJson("/api/project/save-dialog", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...proj,
           lang: getLang(),
-          default_name: rawOut ? `${rawOut}.ecmix` : "projekt.ecmix",
+          default_name: rawOut ? `${rawOut}.ecmix` : defaultEcmix,
         }),
       });
       if (res.saved && !res.cancelled) {
-        toast(t("toast_project_saved", { name: res.filename || "projekt.ecmix" }), "ok");
+        toast(t("toast_project_saved", { name: res.filename || defaultEcmix }), "ok");
       }
     } catch (err) {
       toast(err.message, "err");
@@ -1454,6 +1455,7 @@
           loop_music: els.loopMusicCheck.checked,
           language: els.lyricsLangSelect.value || null,
           model_size: "auto",
+          ui_lang: getLang(),
         }),
       });
       state.lyricsJobId = job_id;
@@ -1637,6 +1639,7 @@
       music_fade_in: parseFloat(els.musicFadeInSlider.value) || 0,
       music_fade_out: parseFloat(els.musicFadeOutSlider.value) || 0,
       output_name: els.outputNameInput.value.trim() || null,
+      lang: getLang(),
       lyrics_enabled: lyricsActive,
       lyrics_mode: (els.lyricsTextInput?.value || "").trim() ? "manual" : "auto",
       lyrics_style: els.lyricsStyleSelect?.value || "text_cutout",

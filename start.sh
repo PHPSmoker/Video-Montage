@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+export PYTHONUTF8=1
 
 VENV_PY=".venv/bin/python"
-DEPS_MARK=".venv/.deps_installed_v2"
+DEPS_MARK=".venv/.deps_installed_v3"
 
 if [ ! -x "$VENV_PY" ] || [ ! -f "$DEPS_MARK" ]; then
     echo "================================================================"
@@ -13,7 +14,7 @@ if [ ! -x "$VENV_PY" ] || [ ! -f "$DEPS_MARK" ]; then
     SYS_PY=""
     for cand in python3 python; do
         if command -v "$cand" >/dev/null 2>&1; then
-            if "$cand" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >/dev/null 2>&1; then
+            if "$cand" -c "import sys; sys.exit(0 if (3, 10) <= sys.version_info < (3, 13) and sys.maxsize > 2**32 else 1)" >/dev/null 2>&1; then
                 SYS_PY="$cand"
                 break
             fi
@@ -28,7 +29,7 @@ if [ ! -x "$VENV_PY" ] || [ ! -f "$DEPS_MARK" ]; then
         "$VENV_PY" -m pip install -r requirements.txt
         echo "ok" > "$DEPS_MARK"
     else
-        echo "[INFO] Python 3.10+ not found — downloading portable Python 3.12 via uv..."
+        echo "[INFO] Compatible 64-bit Python 3.10-3.12 not found — downloading portable Python 3.12 via uv..."
         TOOLS_DIR="$(pwd)/.tools"
         UV_DIR="$TOOLS_DIR/uv"
         export UV_PYTHON_INSTALL_DIR="$TOOLS_DIR/python"
@@ -44,4 +45,4 @@ if [ ! -x "$VENV_PY" ] || [ ! -f "$DEPS_MARK" ]; then
 fi
 
 echo "Starting Video Montage Studio..."
-exec "$VENV_PY" app.py "$@"
+exec "$VENV_PY" run.py "$@"

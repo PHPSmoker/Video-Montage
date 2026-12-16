@@ -10,6 +10,8 @@ import mimetypes
 import os
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -129,11 +131,12 @@ def _safe_filename(name: str, fallback: str = "plik") -> str:
     return cleaned or fallback
 
 
-def _safe_output_name(name: str | None) -> str:
+def _safe_output_name(name: str | None, lang: str = "pl") -> str:
+    default_prefix = "compilation" if lang == "en" else "kompilacja"
     if not name or not name.strip():
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        return f"kompilacja_{stamp}.mp4"
-    cleaned = _safe_filename(name.strip(), "kompilacja")
+        return f"{default_prefix}_{stamp}.mp4"
+    cleaned = _safe_filename(name.strip(), default_prefix)
     if not cleaned.lower().endswith(".mp4"):
         cleaned += ".mp4"
     return cleaned
@@ -889,6 +892,7 @@ class RenderRequest(BaseModel):
     music_fade_in: float = 1.5
     music_fade_out: float = 2.5
     output_name: str | None = None
+    lang: str = "pl"
     # Kinetyczne napisy piosenki (Kinetic Lyrics)
     lyrics_enabled: bool = False
     lyrics_mode: str = "auto"  # auto | manual
@@ -916,6 +920,7 @@ class TranscribeLyricsRequest(BaseModel):
     language: str | None = None
     model_size: str = "auto"
     prompt: str | None = None
+    ui_lang: str | None = None
 
 
 async def _extract_lang_param(request: Request, query_lang: str) -> str:
@@ -1483,7 +1488,8 @@ def api_project_autosave(req: ProjectAutosaveRequest) -> dict[str, Any]:
 def api_project_save_dialog(req: ProjectSaveDialogRequest) -> dict[str, Any]:
     global last_browse_dir
     safe_lang = "en" if req.lang == "en" else "pl"
-    default_name = (req.default_name or "").strip() or "projekt.ecmix"
+    fallback_name = "project.ecmix" if safe_lang == "en" else "projekt.ecmix"
+    default_name = (req.default_name or "").strip() or fallback_name
     if not default_name.lower().endswith(".ecmix"):
         default_name += ".ecmix"
 
@@ -1629,6 +1635,7 @@ def api_start_transcribe_lyrics(req: TranscribeLyricsRequest) -> dict[str, Any]:
                 model_size=req.model_size or "auto",
                 prompt=req.prompt,
                 progress_cb=_on_progress,
+                ui_lang=req.ui_lang,
             )
             with state_lock:
                 job_state["status"] = "done"
@@ -1679,6 +1686,7 @@ def api_transcribe_lyrics(req: TranscribeLyricsRequest) -> dict[str, Any]:
             language=(req.language or None),
             model_size=req.model_size or "auto",
             prompt=req.prompt,
+            ui_lang=req.ui_lang,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Błąd rozpoznawania tekstu piosenki: {exc}") from exc
@@ -1716,7 +1724,8 @@ def api_start_render(req: RenderRequest) -> dict[str, Any]:
     if not selected_clips:
         raise HTTPException(status_code=400, detail="Brak klipów do zmontowania. Dodaj przynajmniej jeden film.")
 
-    out_filename = _safe_output_name(req.output_name)
+    render_lang = "en" if req.lang == "en" else "pl"
+    out_filename = _safe_output_name(req.output_name, lang=render_lang)
     out_path = OUTPUT_DIR / out_filename
     if out_path.exists():
         stem = out_path.stem
@@ -1945,9 +1954,18 @@ def api_delete_output(filename: str) -> dict[str, Any]:
 @app.post("/api/open-output-folder")
 def api_open_output_folder() -> JSONResponse:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        os.startfile(str(OUTPUT_DIR))  # type: ignore[attr-defined]
-        return JSONResponse({"opened": True, "path": str(OUTPUT_DIR)})
+    try:
+        if os.name == "nt":
+            os.startfile(str(OUTPUT_DIR))  # type: ignore[attr-defined]
+            return JSONResponse({"opened": True, "path": str(OUTPUT_DIR)})
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(OUTPUT_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return JSONResponse({"opened": True, "path": str(OUTPUT_DIR)})
+        if shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", str(OUTPUT_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return JSONResponse({"opened": True, "path": str(OUTPUT_DIR)})
+    except OSError:
+        pass
     return JSONResponse({"opened": False, "path": str(OUTPUT_DIR)})
 
 

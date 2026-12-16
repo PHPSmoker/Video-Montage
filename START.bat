@@ -26,23 +26,23 @@ echo.
 REM If .venv already exists (e.g. upgrading dependencies), just install into it
 if exist "%VENV_PY%" goto :install_into_existing_venv
 
-REM 1. Check for real system Python 3.10+ (ignore Microsoft Store stub)
+REM 1. Check for compatible 64-bit system Python 3.10-3.12 (ignore Microsoft Store stub & 3.13+)
 set "SYS_PY="
-python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
+python -c "import sys; sys.exit(0 if (3, 10) <= sys.version_info < (3, 13) and sys.maxsize > 2**32 else 1)" >nul 2>nul
 if not errorlevel 1 (
     set "SYS_PY=python"
     goto :setup_with_sys_python
 )
 
-py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
+py -3 -c "import sys; sys.exit(0 if (3, 10) <= sys.version_info < (3, 13) and sys.maxsize > 2**32 else 1)" >nul 2>nul
 if not errorlevel 1 (
     set "SYS_PY=py -3"
     goto :setup_with_sys_python
 )
 
-REM 2. No Python found - download portable Python 3.12 via uv (no admin needed)
-echo [INFO] Python 3.10+ not found on this PC.
-echo [INFO] Nie wykryto Pythona 3.10+ - pobieram lokalna, przenosna wersje...
+REM 2. No compatible Python found - download portable Python 3.12 via uv (no admin needed)
+echo [INFO] Compatible 64-bit Python 3.10-3.12 not found on this PC.
+echo [INFO] Nie wykryto zgodnego 64-bit Pythona 3.10-3.12 - pobieram przenosna wersje 3.12...
 echo.
 
 set "TOOLS_DIR=%~dp0.tools"
@@ -112,14 +112,45 @@ if not errorlevel 1 (
     goto :check_ffmpeg
 )
 echo.
-echo [GPU] NVIDIA GPU detected - installing CUDA runtime for fast Whisper AI (one-time)...
-echo [GPU] Wykryto karte NVIDIA - instaluje biblioteki CUDA dla szybkiego Whisper AI (jednorazowo)...
+echo ================================================================
+echo   [GPU] NVIDIA GPU detected! / Wykryto karte NVIDIA!
+echo   - NVENC GPU video rendering works immediately (0 MB download).
+echo   - Renderowanie wideo GPU (NVENC) dziala od razu (0 MB).
+echo   - Optional CUDA runtime for 10x faster AI Lyrics requires a
+echo     one-time ~1.2 GB download (1-3 min).
+echo   - Opcjonalny CUDA runtime dla 10x szybszych napisow AI wymaga
+echo     jednorazowego pobrania ~1.2 GB (1-3 min).
+echo ================================================================
+echo.
+choice /c YN /d N /t 8 /m "Install CUDA for AI Lyrics now (~1.2 GB)? / Zainstalowac CUDA teraz? [Y/N, auto-N in 8s]"
+if errorlevel 2 goto :skip_cuda_whisper
+if not errorlevel 1 goto :skip_cuda_whisper
+
+echo.
+echo [GPU] Installing CUDA runtime for Whisper AI (~1.2 GB)...
+echo [GPU] Instalowanie bibliotek CUDA dla Whisper AI (~1.2 GB)...
 if exist "%~dp0.tools\uv\uv.exe" (
     "%~dp0.tools\uv\uv.exe" pip install --python "%VENV_PY%" nvidia-cublas-cu12 nvidia-cudnn-cu12
 ) else (
     "%VENV_PY%" -m pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 )
-echo checked> "%CUDA_MARK%"
+if errorlevel 1 (
+    echo.
+    echo [WARN] CUDA runtime installation failed. Continuing in CPU mode for AI Lyrics.
+    echo [UWAGA] Instalacja CUDA nie powiodla sie. Uruchamiam w trybie CPU dla napisow AI.
+    echo [WARN] You can retry anytime via ENABLE_GPU_LYRICS.bat.
+    goto :check_ffmpeg
+)
+echo cuda> "%CUDA_MARK%"
+echo [GPU] CUDA runtime installed! / Biblioteki CUDA zainstalowane!
+goto :check_ffmpeg
+
+:skip_cuda_whisper
+echo skipped> "%CUDA_MARK%"
+echo [GPU] Fast start: skipping CUDA download (NVENC GPU video rendering stays enabled).
+echo [GPU] Szybki start: pomijam pobieranie CUDA (renderowanie wideo GPU NVENC dziala).
+echo [GPU] Run ENABLE_GPU_LYRICS.bat anytime to enable 10x faster AI Lyrics.
+echo [GPU] Uruchom ENABLE_GPU_LYRICS.bat w dowolnym momencie, aby wlaczyc 10x szybsze napisy AI.
 goto :check_ffmpeg
 
 :check_ffmpeg
@@ -144,12 +175,27 @@ goto :launch
 :download_ffmpeg
 echo.
 echo [FFmpeg] Downloading portable FFmpeg + FFprobe (~80 MB, one-time setup)...
-echo [FFmpeg] Pobieranie przenosnego FFmpeg + FFprobe (jednorazowo)...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; New-Item -ItemType Directory -Force -Path '.\bin' | Out-Null; $zip='.\bin\ffmpeg.zip'; Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $zip -UseBasicParsing; Expand-Archive -Path $zip -DestinationPath '.\bin\_tmp' -Force; Get-ChildItem '.\bin\_tmp' -Recurse -Include 'ffmpeg.exe','ffprobe.exe' | Move-Item -Destination '.\bin\' -Force; Remove-Item -Recurse -Force '.\bin\_tmp', $zip"
+echo [FFmpeg] Pobieranie przenosnego FFmpeg + FFprobe (~80 MB, jednorazowo)...
+if not exist "%~dp0bin" mkdir "%~dp0bin"
+set "FF_ZIP=%~dp0bin\ffmpeg.zip"
+set "FF_URL=https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+if exist "%FF_ZIP%" del /f /q "%FF_ZIP%" >nul 2>nul
+where curl.exe >nul 2>nul
+if not errorlevel 1 (
+    curl.exe -# -L --fail -o "%FF_ZIP%" "%FF_URL%"
+    if errorlevel 1 if exist "%FF_ZIP%" del /f /q "%FF_ZIP%" >nul 2>nul
+)
+if not exist "%FF_ZIP%" (
+    echo [FFmpeg] Fallback download via PowerShell...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -Uri $env:FF_URL -OutFile $env:FF_ZIP -UseBasicParsing"
+)
+if not exist "%FF_ZIP%" goto :ffmpeg_failed
+echo [FFmpeg] Extracting ffmpeg.exe and ffprobe.exe...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Expand-Archive -Path $env:FF_ZIP -DestinationPath '.\bin\_tmp' -Force; Get-ChildItem '.\bin\_tmp' -Recurse -Include 'ffmpeg.exe','ffprobe.exe' | Move-Item -Destination '.\bin\' -Force; Remove-Item -Recurse -Force '.\bin\_tmp', $env:FF_ZIP"
 if not exist "%~dp0bin\ffmpeg.exe" goto :ffmpeg_failed
 if not exist "%~dp0bin\ffprobe.exe" goto :ffmpeg_failed
 call :try_ffmpeg_dir "%~dp0bin"
-echo [FFmpeg] Ready!
+echo [FFmpeg] Ready! / Gotowe!
 goto :launch
 
 :ffmpeg_failed
