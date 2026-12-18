@@ -225,9 +225,9 @@ W folderze `output/` w katalogu projektu. Gotowy film możesz od razu obejrzeć 
 
 ---
 
-## 🧩 Related Projects / Ekosystem AI Video Studio
+## 🧩 PHPSmoker Studio Ecosystem
 
-**Video Montage Studio (`Video-Montage`)** works standalone and also powers the local AI video editing ecosystem:
+**Video Montage Studio (`Video-Montage`)** is part of **[PHPSmoker Studio](https://github.com/PHPSmoker)** — it works standalone and powers our local-first open-source video editing pipeline:
 - ✂️ **[EventCut Studio (`Video-Trimmer`)](https://github.com/PHPSmoker/Video-Trimmer)** — lossless, Smart Cut & GPU-accelerated batch video trimmer with 1-click handoff straight into Video Montage Studio.
 - 🎞️ **[Video Montage Studio (`Video-Montage`)](https://github.com/PHPSmoker/Video-Montage)** *(this repo)* — compilation builder with **ActionLock Smart Framing**, **RhythmDNA beat & drop sync**, **Organic Optical Cuts**, `.ecmix` project recipes, **Impact FX & SFX**, **AI Kinetic Song Lyrics**, GPU encoding, and continuous background music.
 - 🤖 **[AI Video Director MCP (`Video-Director-MCP`)](https://github.com/PHPSmoker/Video-Director-MCP)** — local MCP server, AI Director skill & Social Media Trends specialist that connects both apps so an AI agent can detect highlights, inspect storyboards, trim clips, and render finished edits automatically.
