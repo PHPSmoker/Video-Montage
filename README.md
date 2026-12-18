@@ -4,6 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f)](LICENSE)
 [![Release: v2.0.1](https://img.shields.io/badge/Release-v2.0.1-orange)](https://github.com/PHPSmoker/Video-Montage/releases/latest)
 [![UI: EN | PL](https://img.shields.io/badge/UI-EN%20%7C%20PL-555)](#-szybki-start-polski)
+[![YouTube Tutorial: EN | PL](https://img.shields.io/badge/YouTube-Tutorial%20EN%20%7C%20PL-FF0000?logo=youtube&logoColor=white)](#video-tutorial)
 
 **Turn a folder of raw or trimmed clips into a beat-synced, ready-to-post compilation in minutes — 100% locally on Windows, with zero setup, no account, and no watermarks.**
 Double-click `START.bat` to load dozens of clips straight from disk, align cuts to a music drop, auto-follow action into `9:16` Shorts/Reels, drop in Impact FX & kinetic song lyrics, and render fast on your GPU.
@@ -19,6 +20,8 @@ Double-click `START.bat` to load dozens of clips straight from disk, align cuts 
 
 <p align="center">
   <a href="https://github.com/PHPSmoker/Video-Montage/releases/latest"><strong>⬇️ Download Latest Release (v2.0.1)</strong></a>
+  &nbsp;&nbsp;•&nbsp;&nbsp;
+  <a href="#video-tutorial"><strong>▶️ Video Tutorial (EN / PL)</strong></a>
   &nbsp;&nbsp;•&nbsp;&nbsp;
   <a href="#-quick-start-english">🇬🇧 Quick Start (EN)</a>
   &nbsp;&nbsp;•&nbsp;&nbsp;
@@ -37,6 +40,16 @@ Double-click `START.bat` to load dozens of clips straight from disk, align cuts 
 - **Local DSP Engines & Whisper Cache:** **ActionLock Smart Follow** (`framing_engine.py`, pure NumPy + FFmpeg CV-DSP with HUD suppression, action-peak anchors & critically damped spring smoothing) and **RhythmDNA** (`music_dsp.py`, 3-band spectral-flux BPM, beat & drop detector) run 100% locally with zero ML weights. **AI Kinetic Lyrics** (`faster-whisper`) downloads its model only on first use (`large-v3-turbo` ~1.6 GB on NVIDIA CUDA, or `small` ~480 MB on CPU) with clear UI status, caching the full track for audio `<= 60 s` and a padded time window for longer tracks so restyling and tweaks are instant.
 - **Zero-Copy & Batch-Safe:** Native **Add videos / Add folder** buttons read clips and music straight from disk without duplicating originals (Drag & Drop is also supported via local workspace cache). Compilations with more than 12 clips automatically render in intermediate batches to keep RAM usage low.
 </details>
+
+---
+
+<a id="video-tutorial"></a>
+## ▶️ Video Tutorial (EN / PL)
+
+| 🇬🇧 English Walkthrough | 🇵🇱 Poradnik po polsku |
+| :---: | :---: |
+| [![Video Montage Studio — English Tutorial](https://img.youtube.com/vi/odhOyGJBGo8/maxresdefault.jpg)](https://www.youtube.com/watch?v=odhOyGJBGo8) | [![Video Montage Studio — Polski poradnik](https://img.youtube.com/vi/8i022ZrHCBs/maxresdefault.jpg)](https://www.youtube.com/watch?v=8i022ZrHCBs) |
+| **[▶️ Watch on YouTube (EN)](https://www.youtube.com/watch?v=odhOyGJBGo8)** | **[▶️ Obejrzyj na YouTube (PL)](https://www.youtube.com/watch?v=8i022ZrHCBs)** |
 
 ---
 
