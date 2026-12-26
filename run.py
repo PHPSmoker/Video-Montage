@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import hashlib
 import json
 import os
 import shutil
@@ -29,8 +30,35 @@ VENV_DIR = BASE_DIR / ".venv"
 VENV_PYTHON = VENV_DIR / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 REQ_FILE = BASE_DIR / "requirements.txt"
 DEPS_MARK = VENV_DIR / ".deps_installed_v3"
+DEPS_SHA_MARK = VENV_DIR / ".deps_req_sha256"
 PORT_FILE = BASE_DIR / ".studio_port.json"
 DEFAULT_PORT = 8775
+
+
+def _requirements_sha256() -> str:
+    if not REQ_FILE.is_file():
+        return ""
+    return hashlib.sha256(REQ_FILE.read_bytes()).hexdigest().lower()
+
+
+def _deps_are_current() -> bool:
+    req_sha = _requirements_sha256()
+    if DEPS_SHA_MARK.is_file():
+        try:
+            return DEPS_SHA_MARK.read_text(encoding="utf-8").strip().lower() == req_sha
+        except OSError:
+            return False
+    return DEPS_MARK.is_file()
+
+
+def _mark_deps_installed() -> None:
+    req_sha = _requirements_sha256()
+    try:
+        DEPS_MARK.write_text("ok", encoding="utf-8")
+        if req_sha:
+            DEPS_SHA_MARK.write_text(req_sha, encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _is_running_in_venv() -> bool:
@@ -57,11 +85,11 @@ def _bootstrap_venv_and_reexec() -> None:
         print("[1/2] Creating virtual environment (.venv)...")
         subprocess.check_call([sys.executable, "-m", "venv", str(VENV_DIR)])
 
-    if not DEPS_MARK.exists():
+    if not _deps_are_current():
         print("[2/2] Installing / updating dependencies...")
         subprocess.check_call([str(VENV_PYTHON), "-m", "pip", "install", "--upgrade", "pip"])
         subprocess.check_call([str(VENV_PYTHON), "-m", "pip", "install", "-r", str(REQ_FILE)])
-        DEPS_MARK.write_text("ok", encoding="utf-8")
+        _mark_deps_installed()
 
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
@@ -170,18 +198,32 @@ def _launch_server(args: argparse.Namespace) -> None:
         sys.path.insert(0, str(BASE_DIR))
 
     import uvicorn
+    import version as app_meta
     from app import app as fastapi_app
 
     env_port = int(os.environ.get("MONTAGE_PORT", "0") or "0")
     requested_port = args.port or env_port
-    port = requested_port if requested_port > 0 else find_free_port(DEFAULT_PORT)
+    if requested_port > 0:
+        port = 0
+        for _ in range(10):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                try:
+                    s.bind((args.host, requested_port))
+                    port = requested_port
+                    break
+                except OSError:
+                    time.sleep(0.2)
+        if port == 0:
+            port = find_free_port(requested_port)
+    else:
+        port = find_free_port(DEFAULT_PORT)
     url = f"http://{args.host}:{port}"
 
     _write_port_file(port, url)
     atexit.register(_cleanup_port_file)
 
     print("=" * 60)
-    print("  Video Montage Studio — Local Video Compilation Builder")
+    print(f"  {app_meta.APP_NAME} v{app_meta.APP_VERSION} — Local Video Compilation Builder")
     print(f"  Local URL / Adres: {url}")
     if os.environ.get("MONTAGE_INITIAL_DIR"):
         print(f"  Import folder: {os.environ['MONTAGE_INITIAL_DIR']}")
@@ -195,8 +237,13 @@ def _launch_server(args: argparse.Namespace) -> None:
     if not no_browser:
         threading.Thread(target=open_when_ready, args=(url,), daemon=True).start()
 
+    config = uvicorn.Config(fastapi_app, host=args.host, port=port, log_level="warning")
+    server = uvicorn.Server(config)
+    fastapi_app.state.server_port = port
+    fastapi_app.state.request_shutdown = lambda: setattr(server, "should_exit", True)
+
     try:
-        uvicorn.run(fastapi_app, host=args.host, port=port, log_level="warning")
+        server.run()
     finally:
         _cleanup_port_file()
 

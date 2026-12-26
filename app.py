@@ -65,6 +65,8 @@ from montage_engine import (
 )
 import music_dsp
 import recipe_io
+import updater
+import version as app_meta
 import win_dialogs
 
 WORKSPACE_DIR = BASE_DIR / "workspace"
@@ -815,13 +817,22 @@ def _startup_background_tasks() -> None:
             pass
 
 
+def _background_update_check() -> None:
+    time.sleep(1.2)
+    try:
+        updater.check_for_updates(force=False, silent=True)
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     threading.Thread(target=_startup_background_tasks, daemon=True).start()
+    threading.Thread(target=_background_update_check, daemon=True).start()
     yield
 
 
-app = FastAPI(title="Video Montage Studio", version="2.0.1", lifespan=_lifespan)
+app = FastAPI(title=app_meta.APP_NAME, version=app_meta.APP_VERSION, lifespan=_lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -970,6 +981,8 @@ def api_status() -> dict[str, Any]:
         sess_music_cfg = dict(session_music_config)
 
     return {
+        "app_version": app_meta.APP_VERSION,
+        "update": _get_update_status_payload(),
         "ffmpeg_ok": ffmpeg_ok,
         "ffmpeg_path": ffmpeg_path_str,
         "ffmpeg_version": ffmpeg_ver,
@@ -1967,6 +1980,122 @@ def api_open_output_folder() -> JSONResponse:
     except OSError:
         pass
     return JSONResponse({"opened": False, "path": str(OUTPUT_DIR)})
+
+
+# ─── Endpointy Auto-Update (GitHub Releases / Git Safe Mode) ──────────────────
+
+
+class UpdatePreferencesRequest(BaseModel):
+    auto_check: bool | None = None
+    skipped_version: str | None = None
+
+
+class UpdateApplyRequest(BaseModel):
+    reopen_browser: bool = False
+
+
+def _active_busy_reason() -> str:
+    with state_lock:
+        for j in render_jobs.values():
+            if j.get("status") == "running":
+                return "render"
+        for j in lyrics_jobs.values():
+            if j.get("status") == "running":
+                return "lyrics"
+    return ""
+
+
+def _get_update_status_payload() -> dict[str, Any]:
+    payload = updater.get_update_status()
+    busy_reason = _active_busy_reason()
+    payload["busy"] = bool(busy_reason)
+    payload["busy_reason"] = busy_reason
+    return payload
+
+
+def _request_graceful_shutdown() -> None:
+    try:
+        _write_autosave_now()
+    except Exception:
+        pass
+    shutdown_fn = getattr(app.state, "request_shutdown", None)
+    if callable(shutdown_fn):
+        shutdown_fn()
+
+        def _force_exit_fallback() -> None:
+            time.sleep(5.0)
+            os._exit(0)
+
+        threading.Thread(target=_force_exit_fallback, daemon=True).start()
+    else:
+        threading.Timer(0.4, lambda: os._exit(0)).start()
+
+
+@app.get("/api/update/status")
+def api_update_status() -> dict[str, Any]:
+    return _get_update_status_payload()
+
+
+@app.post("/api/update/check")
+def api_update_check() -> dict[str, Any]:
+    payload = updater.check_for_updates(force=True, silent=False)
+    busy_reason = _active_busy_reason()
+    payload["busy"] = bool(busy_reason)
+    payload["busy_reason"] = busy_reason
+    return payload
+
+
+@app.post("/api/update/preferences")
+def api_update_preferences(req: UpdatePreferencesRequest) -> dict[str, Any]:
+    payload = updater.set_update_preferences(
+        auto_check=req.auto_check,
+        skipped_version=req.skipped_version,
+    )
+    busy_reason = _active_busy_reason()
+    payload["busy"] = bool(busy_reason)
+    payload["busy_reason"] = busy_reason
+    return payload
+
+
+@app.post("/api/update/apply")
+def api_update_apply(req: UpdateApplyRequest | None = None) -> dict[str, Any]:
+    busy_reason = _active_busy_reason()
+    if busy_reason == "render":
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot update while a video render is in progress. / Nie można zaktualizować podczas renderowania wideo.",
+        )
+    if busy_reason == "lyrics":
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot update while AI lyrics transcription is running. / Nie można zaktualizować podczas transkrypcji napisów AI.",
+        )
+
+    install = updater.detect_install_mode()
+    if install["mode"] == "git_dirty":
+        raise HTTPException(
+            status_code=409,
+            detail="Local uncommitted Git changes detected. Commit or stash them, then run `git pull`. / Wykryto lokalne niezapisane zmiany Git — wykonaj `git pull` ręcznie.",
+        )
+
+    try:
+        _write_autosave_now()
+    except Exception:
+        pass
+
+    current_port = int(getattr(app.state, "server_port", 0) or 0)
+    reopen = bool(req.reopen_browser) if req is not None else False
+    job = updater.start_update_job(
+        current_port=current_port,
+        reopen_browser=reopen,
+        on_ready_to_restart=_request_graceful_shutdown,
+    )
+    return {"started": True, "job": job}
+
+
+@app.get("/api/update/progress")
+def api_update_progress() -> dict[str, Any]:
+    return updater.get_update_job_status()
 
 
 # ─── Uruchamianie serwera (fallback bezpośredni; domyślny launcher to run.py) ──

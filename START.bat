@@ -6,12 +6,22 @@ cd /d "%~dp0"
 
 set "VENV_PY=%~dp0.venv\Scripts\python.exe"
 set "DEPS_MARK=%~dp0.venv\.deps_installed_v3"
+set "DEPS_SHA=%~dp0.venv\.deps_req_sha256"
 
 if not exist "%VENV_PY%" goto :need_setup
-if exist "%DEPS_MARK%" goto :check_cuda_whisper
+if exist "%DEPS_SHA%" (
+    "%VENV_PY%" -c "import hashlib,pathlib,sys; h=hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest().lower(); p=pathlib.Path('.venv/.deps_req_sha256'); sys.exit(0 if p.exists() and p.read_text(encoding='utf-8').strip().lower()==h else 1)" >nul 2>nul
+    if not errorlevel 1 goto :check_cuda_whisper
+    goto :need_setup
+)
+if exist "%DEPS_MARK%" (
+    "%VENV_PY%" -c "import hashlib,pathlib; h=hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest().lower(); pathlib.Path('.venv/.deps_req_sha256').write_text(h, encoding='utf-8')" >nul 2>nul
+    goto :check_cuda_whisper
+)
 "%VENV_PY%" -c "import fastapi, uvicorn, multipart, faster_whisper, numpy" >nul 2>nul
 if not errorlevel 1 (
     echo ok> "%DEPS_MARK%"
+    "%VENV_PY%" -c "import hashlib,pathlib; h=hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest().lower(); pathlib.Path('.venv/.deps_req_sha256').write_text(h, encoding='utf-8')" >nul 2>nul
     goto :check_cuda_whisper
 )
 
@@ -72,6 +82,7 @@ echo [3/3] Installing app dependencies (FastAPI, faster-whisper, NumPy)...
 if errorlevel 1 goto :setup_failed
 
 echo ok> "%DEPS_MARK%"
+"%VENV_PY%" -c "import hashlib,pathlib; h=hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest().lower(); pathlib.Path('.venv/.deps_req_sha256').write_text(h, encoding='utf-8')" >nul 2>nul
 goto :check_cuda_whisper
 
 :setup_with_sys_python
@@ -91,6 +102,7 @@ if exist "%~dp0.tools\uv\uv.exe" (
 )
 
 echo ok> "%DEPS_MARK%"
+"%VENV_PY%" -c "import hashlib,pathlib; h=hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest().lower(); pathlib.Path('.venv/.deps_req_sha256').write_text(h, encoding='utf-8')" >nul 2>nul
 goto :check_cuda_whisper
 
 :check_cuda_whisper

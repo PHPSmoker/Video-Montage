@@ -628,6 +628,19 @@
       };
       state.hwEncoder = data.hw_encoder || { encoder: "libx264", is_hw: false, name: "CPU (libx264)" };
       renderFfmpegBadge();
+      if (data.update) {
+        applyUpdateStatus(data.update);
+        if (data.update.auto_check && !data.update.last_checked_at) {
+          setTimeout(() => refreshUpdateStatusSilent(), 2600);
+        }
+      }
+      try {
+        const updatedTo = sessionStorage.getItem("vms_updated_to");
+        if (updatedTo) {
+          sessionStorage.removeItem("vms_updated_to");
+          toast(t("upd_toast_updated", { ver: data.app_version || updatedTo }), "ok");
+        }
+      } catch (_) {}
 
       if (data.suggested_folder && !els.folderPathInput.value) {
         els.folderPathInput.dataset.customPlaceholder = "1";
@@ -2212,6 +2225,7 @@
 
   onLangChange(() => {
     renderFfmpegBadge();
+    renderUpdateUI();
     populateTransitionsSelect();
     populateFxControls();
     populateLyricsControls();
@@ -2617,10 +2631,355 @@
     state.sfxAudioPlayer.play().catch(() => {});
   });
 
+  // ── App Auto-Update UI (GitHub Releases / Safe Git Mode) ───────────────────
+
+  const updEls = {
+    badge: $("appVersionBadge"),
+    badgeDot: $("appVersionDot"),
+    badgeText: $("appVersionText"),
+    modal: $("updateModal"),
+    backdrop: $("updateBackdrop"),
+    btnClose: $("btnCloseUpdate"),
+    modeTag: $("updateModeTag"),
+    summaryCard: $("updateSummaryCard"),
+    statusTitle: $("updateStatusTitle"),
+    versionLine: $("updateVersionLine"),
+    metaLine: $("updateMetaLine"),
+    noticeBox: $("updateNoticeBox"),
+    notesWrap: $("updateNotesWrap"),
+    notesBody: $("updateNotesBody"),
+    progressBox: $("updateProgressBox"),
+    progressStage: $("updateProgressStage"),
+    progressPct: $("updateProgressPct"),
+    progressBar: $("updateProgressBar"),
+    btnInstall: $("btnUpdateInstall"),
+    btnInstallText: $("btnUpdateInstallText"),
+    btnCheck: $("btnUpdateCheck"),
+    btnSkip: $("btnUpdateSkip"),
+    linkGithub: $("linkUpdateGithub"),
+    chkAutoCheck: $("chkUpdateAutoCheck"),
+  };
+
+  const updateState = {
+    info: null,
+    checking: false,
+    installing: false,
+    pollTimer: null,
+    reconnectTimer: null,
+  };
+
+  function formatBytesShort(bytes) {
+    const n = Number(bytes || 0);
+    if (!n || n <= 0) return "";
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function applyUpdateStatus(info) {
+    if (!info || typeof info !== "object") return;
+    updateState.info = info;
+    renderUpdateUI();
+  }
+
+  async function refreshUpdateStatusSilent() {
+    try {
+      const info = await apiJson("/api/update/status");
+      applyUpdateStatus(info);
+    } catch (_) {}
+  }
+
+  function renderUpdateUI() {
+    const info = updateState.info;
+    if (!updEls.badge || !info) return;
+
+    const curVer = info.current_version || "2.0.2";
+    const latest = info.latest || null;
+    const latestVer = latest && latest.version ? latest.version : "";
+    const avail = Boolean(info.update_available && latestVer);
+    const badgeActive = Boolean(info.badge_visible && avail);
+
+    updEls.badge.classList.toggle("has-update", badgeActive);
+    updEls.badgeDot.classList.toggle("hidden", !badgeActive);
+    updEls.badgeText.textContent = badgeActive ? `v${latestVer} ↑` : `v${curVer}`;
+    updEls.badge.title = badgeActive
+      ? t("upd_badge_available_title", { ver: latestVer })
+      : t("upd_badge_title");
+
+    if (!updEls.modal) return;
+
+    if (info.is_git) {
+      updEls.modeTag.classList.remove("hidden");
+      updEls.modeTag.textContent = info.git_branch ? `Git · ${info.git_branch}` : "Git / Dev";
+    } else {
+      updEls.modeTag.classList.add("hidden");
+    }
+
+    updEls.summaryCard.classList.toggle("has-update", avail);
+    if (updateState.checking) {
+      updEls.statusTitle.textContent = t("upd_status_checking");
+      updEls.versionLine.textContent = `v${curVer}`;
+    } else if (avail) {
+      updEls.statusTitle.textContent = t("upd_status_available");
+      updEls.versionLine.textContent = `v${curVer} → v${latestVer}`;
+    } else if (info.last_checked_at > 0) {
+      updEls.statusTitle.textContent = t("upd_status_up_to_date");
+      updEls.versionLine.textContent = `v${curVer}`;
+    } else {
+      updEls.statusTitle.textContent = t("upd_status_not_checked");
+      updEls.versionLine.textContent = `v${curVer}`;
+    }
+
+    const metaParts = [];
+    if (avail && latest) {
+      if (latest.published_at) {
+        const d = new Date(latest.published_at);
+        if (!Number.isNaN(d.getTime())) {
+          metaParts.push(t("upd_meta_published", { date: d.toLocaleDateString(locale()) }));
+        }
+      }
+      if (latest.asset_size) {
+        metaParts.push(t("upd_meta_size", { size: formatBytesShort(latest.asset_size) }));
+      }
+    } else if (info.last_checked_at > 0) {
+      const d = new Date(info.last_checked_at * 1000);
+      metaParts.push(t("upd_meta_last_checked", { time: d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) }));
+    }
+    updEls.metaLine.textContent = metaParts.join(" · ");
+
+    updEls.noticeBox.classList.add("hidden");
+    updEls.noticeBox.classList.remove("is-error", "is-info");
+    if (info.last_error) {
+      updEls.noticeBox.textContent = info.last_error;
+      updEls.noticeBox.classList.add("is-error");
+      updEls.noticeBox.classList.remove("hidden");
+    } else if (info.busy_reason === "render") {
+      updEls.noticeBox.textContent = t("upd_notice_busy_render");
+      updEls.noticeBox.classList.remove("hidden");
+    } else if (info.busy_reason === "lyrics") {
+      updEls.noticeBox.textContent = t("upd_notice_busy_lyrics");
+      updEls.noticeBox.classList.remove("hidden");
+    } else if (avail && info.install_mode === "git_dirty") {
+      updEls.noticeBox.textContent = t("upd_notice_git_dirty");
+      updEls.noticeBox.classList.remove("hidden");
+    } else if (avail && info.install_mode === "git_clean") {
+      updEls.noticeBox.textContent = t("upd_notice_git_clean", { branch: info.git_branch || "main" });
+      updEls.noticeBox.classList.add("is-info");
+      updEls.noticeBox.classList.remove("hidden");
+    }
+
+    const notes = latest && latest.body ? latest.body.trim() : "";
+    if (notes && (avail || info.last_checked_at > 0)) {
+      updEls.notesBody.textContent = notes;
+      updEls.notesWrap.classList.remove("hidden");
+    } else {
+      updEls.notesWrap.classList.add("hidden");
+    }
+
+    const canInstall = avail && info.can_auto_update && !info.busy && !updateState.installing;
+    updEls.btnInstall.classList.toggle("hidden", !avail || !info.can_auto_update);
+    updEls.btnInstall.disabled = !canInstall;
+    updEls.btnInstallText.textContent =
+      info.install_mode === "git_clean" ? t("upd_btn_install_git") : t("upd_btn_install");
+
+    updEls.btnCheck.disabled = updateState.checking || updateState.installing;
+    const checkSpan = updEls.btnCheck.querySelector("span");
+    if (checkSpan) {
+      checkSpan.textContent = updateState.checking ? t("upd_btn_checking") : t("upd_btn_check");
+    }
+
+    if (avail && !updateState.installing) {
+      updEls.btnSkip.classList.remove("hidden");
+      updEls.btnSkip.textContent = info.is_skipped
+        ? t("upd_btn_unskip", { ver: latestVer })
+        : t("upd_btn_skip");
+    } else {
+      updEls.btnSkip.classList.add("hidden");
+    }
+
+    updEls.linkGithub.href = (latest && latest.html_url) || info.releases_url || "https://github.com/PHPSmoker/Video-Montage/releases";
+    updEls.chkAutoCheck.checked = Boolean(info.auto_check);
+  }
+
+  function openUpdateModal() {
+    if (!updEls.modal) return;
+    updEls.modal.classList.remove("hidden");
+    renderUpdateUI();
+    refreshUpdateStatusSilent();
+  }
+
+  function closeUpdateModal() {
+    if (!updEls.modal || updateState.installing) return;
+    updEls.modal.classList.add("hidden");
+  }
+
+  function formatUpdateStageText(stage, fallback) {
+    const key = `upd_stage_${stage}`;
+    const localized = t(key);
+    return localized !== key ? localized : (fallback || stage);
+  }
+
+  function stopUpdatePolling() {
+    if (updateState.pollTimer) {
+      clearInterval(updateState.pollTimer);
+      updateState.pollTimer = null;
+    }
+    if (updateState.reconnectTimer) {
+      clearInterval(updateState.reconnectTimer);
+      updateState.reconnectTimer = null;
+    }
+  }
+
+  function startReconnectWait(targetVer) {
+    if (updateState.reconnectTimer) return;
+    if (updateState.pollTimer) {
+      clearInterval(updateState.pollTimer);
+      updateState.pollTimer = null;
+    }
+    updEls.progressBox.classList.remove("hidden");
+    updEls.progressStage.textContent = t("upd_stage_waiting");
+    updEls.progressPct.textContent = "99%";
+    updEls.progressBar.style.width = "99%";
+
+    let sawDown = false;
+    let attempts = 0;
+    updateState.reconnectTimer = setInterval(async () => {
+      attempts += 1;
+      try {
+        const resp = await fetch(`/api/status?_ts=${Date.now()}`, { cache: "no-store" });
+        if (resp.ok) {
+          const data = await resp.json();
+          const newVer = data.app_version || "";
+          if (sawDown || (targetVer && newVer === targetVer) || attempts >= 6) {
+            stopUpdatePolling();
+            try {
+              sessionStorage.setItem("vms_updated_to", newVer || targetVer || "");
+            } catch (_) {}
+            window.location.reload();
+          }
+        }
+      } catch (_) {
+        sawDown = true;
+      }
+    }, 1200);
+  }
+
+  async function runManualUpdateCheck() {
+    if (updateState.checking || updateState.installing) return;
+    updateState.checking = true;
+    renderUpdateUI();
+    try {
+      const info = await apiJson("/api/update/check", { method: "POST" });
+      updateState.checking = false;
+      applyUpdateStatus(info);
+      if (info.last_error) {
+        toast(info.last_error, "err");
+      } else if (info.update_available && info.latest) {
+        toast(t("upd_toast_available", { ver: info.latest.version }), "ok");
+      } else {
+        toast(t("upd_toast_up_to_date", { ver: info.current_version }), "ok");
+      }
+    } catch (err) {
+      updateState.checking = false;
+      renderUpdateUI();
+      toast(err.message, "err");
+    }
+  }
+
+  async function startAppUpdateInstall() {
+    if (updateState.installing) return;
+    const targetVer = updateState.info && updateState.info.latest ? updateState.info.latest.version : "";
+    updateState.installing = true;
+    updEls.progressBox.classList.remove("hidden");
+    updEls.progressStage.textContent = t("upd_stage_checking");
+    updEls.progressPct.textContent = "5%";
+    updEls.progressBar.style.width = "5%";
+    renderUpdateUI();
+
+    try {
+      await apiJson("/api/update/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reopen_browser: false }),
+      });
+
+      updateState.pollTimer = setInterval(async () => {
+        try {
+          const job = await apiJson("/api/update/progress");
+          const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
+          updEls.progressPct.textContent = `${pct}%`;
+          updEls.progressBar.style.width = `${pct}%`;
+          updEls.progressStage.textContent = formatUpdateStageText(job.stage, job.message);
+
+          if (job.status === "restarting") {
+            startReconnectWait(job.target_version || targetVer);
+          } else if (job.status === "error") {
+            stopUpdatePolling();
+            updateState.installing = false;
+            updEls.progressBox.classList.add("hidden");
+            toast(job.error || "Update failed", "err");
+            await refreshUpdateStatusSilent();
+          } else if (job.status === "done") {
+            stopUpdatePolling();
+            updateState.installing = false;
+            updEls.progressBox.classList.add("hidden");
+            await refreshUpdateStatusSilent();
+          }
+        } catch (_) {
+          startReconnectWait(targetVer);
+        }
+      }, 500);
+    } catch (err) {
+      updateState.installing = false;
+      updEls.progressBox.classList.add("hidden");
+      renderUpdateUI();
+      toast(err.message, "err");
+    }
+  }
+
+  if (updEls.badge) {
+    updEls.badge.addEventListener("click", openUpdateModal);
+    updEls.btnClose.addEventListener("click", closeUpdateModal);
+    updEls.backdrop.addEventListener("click", closeUpdateModal);
+    updEls.btnCheck.addEventListener("click", runManualUpdateCheck);
+    updEls.btnInstall.addEventListener("click", startAppUpdateInstall);
+
+    updEls.btnSkip.addEventListener("click", async () => {
+      if (!updateState.info || !updateState.info.latest) return;
+      const latestVer = updateState.info.latest.version || "";
+      const nextSkip = updateState.info.is_skipped ? "" : latestVer;
+      try {
+        const info = await apiJson("/api/update/preferences", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ skipped_version: nextSkip }),
+        });
+        applyUpdateStatus(info);
+        if (nextSkip) toast(t("upd_toast_skipped", { ver: latestVer }));
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
+    updEls.chkAutoCheck.addEventListener("change", async () => {
+      try {
+        const info = await apiJson("/api/update/preferences", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ auto_check: updEls.chkAutoCheck.checked }),
+        });
+        applyUpdateStatus(info);
+        toast(t("upd_toast_pref_saved"));
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+  }
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!els.previewModal.classList.contains("hidden")) closePreviewModal();
       if (!els.outputsModal.classList.contains("hidden")) closeOutputsModal();
+      if (updEls.modal && !updEls.modal.classList.contains("hidden")) closeUpdateModal();
     }
   });
 
